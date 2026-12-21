@@ -26,6 +26,21 @@ PYTHON_PREFIX := $(shell $(PYTHON) -c 'import sys; print(sys.prefix)')
 # difference below sits in an `ifeq ($(UNAME_S),Darwin)` branch, so the Linux
 # build commands are unchanged.
 UNAME_S := $(shell uname -s)
+ifeq ($(UNAME_S),Darwin)
+# conda-forge's cxx-compiler 2.x on macOS ships no activation script, so CXX
+# is not exported and make would fall back to its built-in `g++` -- on macOS
+# that is Apple clang, which rejects -fopenmp. Use the environment's clang++
+# (configured by its .cfg file with the prefix include/lib/rpath) unless CXX
+# was set explicitly.
+ifeq ($(origin CXX),default)
+CXX := $(PYTHON_PREFIX)/bin/clang++
+endif
+# conda's clang needs the macOS SDK; the old activation scripts exported it.
+# Exported so the treecode_bem setup.py build (also conda clang) sees it too.
+ifeq ($(SDKROOT),)
+export SDKROOT := $(shell xcrun --sdk macosx --show-sdk-path 2>/dev/null)
+endif
+endif
 # A `python-config` is usable ONLY if it belongs to the same interpreter as
 # $(PYTHON). Conda/pixi environments ship `python3-config` and
 # `pythonX.Y-config` but often NOT a bare `python-config`, so an unchecked
@@ -193,8 +208,10 @@ ifeq ($(UNAME_S),Darwin)
 # macOS force-include the real umbrella header instead (only four sources are
 # compiled in the DOLFINx lane, so the precompiled header saves little).
 CFLAGS_USE_PCH = -include $(abspath src)/finmag_includes.h
+PCH_DEPENDENCY =
 else
 CFLAGS_USE_PCH = -include $(PRECOMPILED_HEADER_DIR)/finmag_includes.h
+PCH_DEPENDENCY = $(PRECOMPILED_HEADER_FILE)
 endif
 
 ######################
@@ -318,7 +335,7 @@ nvec_serial :
 	@$(MAKE) -C src/sundials/nvec_serial
 
 # Builds an object file from a .cc file into the per-env object tree
-$(OBJ_DIR)/%.o : %.cc $(PRECOMPILED_HEADER_FILE) Makefile
+$(OBJ_DIR)/%.o : %.cc $(PCH_DEPENDENCY) Makefile
 	@echo Building object file: $@
 	@mkdir -p $(dir $@)
 	@$(CXX) -c $< $(CFLAGS) $(MODULE_FLAGS) -o $@ ${UFC_INC}
