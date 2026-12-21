@@ -478,7 +478,10 @@ def test_run_in_tmpdir():
     # Inside the 'with' block we should be in the
     # newly created temporary directory.
     with run_in_tmpdir() as tmpdir:
-        assert os.getcwd() == tmpdir
+        # os.getcwd() returns the symlink-resolved path, mkdtemp() does not;
+        # they differ when the temp root is a symlink (macOS: /tmp ->
+        # /private/tmp, /var/folders -> /private/var/folders).
+        assert os.getcwd() == os.path.realpath(tmpdir)
         assert tmpdir != cwd_bak
 
     # Outside the 'with' block we should be back in
