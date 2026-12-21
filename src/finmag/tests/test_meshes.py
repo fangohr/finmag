@@ -902,7 +902,9 @@ def test_from_geofile_multi_tlo_cylinder_and_not(tmp_path):
                         save_result=False)
     film_box = 1000.0 * 42.0 * 5.0
     got = mesh_volume(mesh)
-    assert film_box <= got < 1.05 * film_box
+    # Lower bound with a round-off margin: the fused volume equals the film
+    # box up to the last bits (osx-arm64 measures 209999.99999999936).
+    assert film_box * (1 - 1e-12) <= got < 1.05 * film_box
 
 
 def test_from_csg_orthobrick_matches_geofile(tmp_path):
