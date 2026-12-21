@@ -34,7 +34,7 @@ jobs:
       run: |
         uname -a
         sw_vers
-        pixi run -e dolfinx bash -c 'echo "CXX=$CXX"; $CXX --version; python --version'
+        pixi run -e dolfinx bash -c 'echo "CXX=${CXX:-<unset>}"; command -v clang++; clang++ --version; python --version'
 
     - name: Run direct-source DOLFINx gate (verify-dolfinx-m5)
       run: |

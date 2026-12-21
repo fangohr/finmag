@@ -40,6 +40,11 @@ endif
 ifeq ($(SDKROOT),)
 export SDKROOT := $(shell xcrun --sdk macosx --show-sdk-path 2>/dev/null)
 endif
+# The treecode_bem setup.py build runs with CFLAGS overridden, which drops
+# Python's own -O2. On Linux, conda's compiler activation still supplies -O2
+# through CPPFLAGS; macOS has no activation script, so pass it here (otherwise
+# the treecode kernels are compiled at -O0).
+TREECODE_CFLAGS = -O2
 endif
 # A `python-config` is usable ONLY if it belongs to the same interpreter as
 # $(PYTHON). Conda/pixi environments ship `python3-config` and
@@ -161,7 +166,7 @@ $(MODULE_DIR)/neb.so : $(OBJ_DIR)/src/neb/py_neb_module.o $(OBJ_DIR)/src/util/np
 # Opus 4.8]
 $(MODULE_DIR)/treecode_bem.so: src/treecode_bem/treecode_bem_I.c  src/treecode_bem/treecode_bem_II.c src/treecode_bem/common.c src/treecode_bem/bem_pbc.c src/treecode_bem/treecode_bem_lib.pyx
 	rm -f src/treecode_bem/treecode_bem*.so $(MODULE_DIR)/treecode_bem*.so
-	cd src/treecode_bem && CFLAGS= $(PYTHON) setup.py build_ext --inplace --build-temp $(abspath $(OBJ_DIR))/treecode_bem
+	cd src/treecode_bem && CFLAGS=$(TREECODE_CFLAGS) $(PYTHON) setup.py build_ext --inplace --build-temp $(abspath $(OBJ_DIR))/treecode_bem
 	install src/treecode_bem/treecode_bem*.so ../src/finmag/native
 	cp src/treecode_bem/treecode_bem*.so $@
 
