@@ -22,6 +22,10 @@ PYTHON ?= python
 PYTHON_CONFIG ?= $(PYTHON)-config
 PYTHON_BOOST_TAG := py$(shell $(PYTHON) -c 'import sys; print("{}{}".format(sys.version_info[0], sys.version_info[1]))')
 PYTHON_PREFIX := $(shell $(PYTHON) -c 'import sys; print(sys.prefix)')
+# macOS (Darwin, Apple Silicon) support for the DOLFINx lane. Every Darwin
+# difference below sits in an `ifeq ($(UNAME_S),Darwin)` branch, so the Linux
+# build commands are unchanged.
+UNAME_S := $(shell uname -s)
 # A `python-config` is usable ONLY if it belongs to the same interpreter as
 # $(PYTHON). Conda/pixi environments ship `python3-config` and
 # `pythonX.Y-config` but often NOT a bare `python-config`, so an unchecked
@@ -50,7 +54,12 @@ PYTHON_CONFIG_EXISTS := $(shell command -v $(PYTHON_CONFIG) >/dev/null 2>&1 && \
 PYTHON_PREFIX_TAG := $(subst /,_,$(patsubst /%,%,$(PYTHON_PREFIX)))
 OBJ_DIR := obj/$(PYTHON_PREFIX_TAG)
 NUMPY_INCLUDE_DIR := $(shell $(PYTHON) -c 'import numpy; print(numpy.get_include())')
+ifeq ($(UNAME_S),Darwin)
+# macOS shared libraries are .dylib, not .so.
+DETECTED_BOOST_PYTHON_LIB := $(shell find "$(PYTHON_PREFIX)/lib" -maxdepth 1 -type f -name 'libboost_python*.dylib' | sed -n '1s|.*/lib||;1s|\.dylib$$||p')
+else
 DETECTED_BOOST_PYTHON_LIB := $(shell find "$(PYTHON_PREFIX)/lib" -maxdepth 1 -type f -name 'libboost_python*.so*' | sed -n '1s|.*/lib||;1s|\.so.*||p')
+endif
 # Managed environments often ship a different Boost.Python soname from the
 # old Debian-based `boost_python-pyXY` pattern, so detect it from the active
 # prefix first and only fall back to the historical name. [Codex GPT-5.4]
@@ -179,7 +188,14 @@ OBJECT_FILES = $(addprefix $(OBJ_DIR)/,$(patsubst %.cc,%.o,$(SOURCES)))
 
 # The name of the precompiled header file.
 PRECOMPILED_HEADER_FILE=$(PRECOMPILED_HEADER_DIR)/finmag_includes.h.gch
+ifeq ($(UNAME_S),Darwin)
+# clang does not reliably pick up a GCC-style .gch through `-include`, so on
+# macOS force-include the real umbrella header instead (only four sources are
+# compiled in the DOLFINx lane, so the precompiled header saves little).
+CFLAGS_USE_PCH = -include $(abspath src)/finmag_includes.h
+else
 CFLAGS_USE_PCH = -include $(PRECOMPILED_HEADER_DIR)/finmag_includes.h
+endif
 
 ######################
 # Compilation flags
@@ -193,8 +209,19 @@ CFLAGS_USE_PCH = -include $(PRECOMPILED_HEADER_DIR)/finmag_includes.h
 #       setting in the finmag-dist repository, so this comment is just
 #       to document these flags.
 EIGEN_INCLUDE_DIR ?= $(shell if [ -d "$(PYTHON_PREFIX)/include/eigen3" ]; then echo "$(PYTHON_PREFIX)/include/eigen3"; else echo "/usr/include/eigen3"; fi)
+ifeq ($(UNAME_S),Darwin)
+# -mfpmath=sse is x86-only, and clang rejects it on arm64.
+CFLAGS_OPT ?= -O3 -funroll-loops
+else
 CFLAGS_OPT ?= -O3 -funroll-loops -mfpmath=sse -march=native
-ifeq ($(PYTHON_CONFIG_EXISTS),1)
+endif
+ifeq ($(UNAME_S),Darwin)
+# Python extension modules on macOS must NOT link libpython: the interpreter
+# provides those symbols at load time (see `-undefined dynamic_lookup` in
+# LDFLAGS_MODULE below). Only headers, the prefix library dir and Boost.Python.
+PYTHON_INCLUDES=$(shell $(PYTHON) -c 'import sysconfig; print("-I{}".format(sysconfig.get_config_var("INCLUDEPY")))')
+CFLAGS_PYTHON=$(PYTHON_INCLUDES) -I$(EIGEN_INCLUDE_DIR) -fPIC -L$(PYTHON_PREFIX)/lib -l$(BOOST_PYTHON_LIB)
+else ifeq ($(PYTHON_CONFIG_EXISTS),1)
 CFLAGS_PYTHON=$(shell $(PYTHON_CONFIG) --includes) -I$(EIGEN_INCLUDE_DIR) -fPIC $(shell $(PYTHON_CONFIG) --ldflags) -l$(BOOST_PYTHON_LIB)
 else
 # Modern managed Python environments may omit python-config even though the
@@ -205,7 +232,12 @@ CFLAGS_PYTHON=$(PYTHON_INCLUDES) -I$(EIGEN_INCLUDE_DIR) -fPIC $(PYTHON_LDFLAGS) 
 endif
 # -rdynamic keeps private symbols in .so files, providing more detailed stack traces
 # -MMD -MP generates .d dependency files
+ifeq ($(UNAME_S),Darwin)
+# -rdynamic is a GNU-ld option; OpenMP comes from conda-forge llvm-openmp.
+CFLAGS_OTHER=-g -fopenmp -MMD -MP -std=c++0x
+else
 CFLAGS_OTHER=-g -rdynamic -fopenmp -MMD -MP -std=c++0x
+endif
 # The historical system builds used -Werror successfully, but modern managed
 # environments surface many third-party header warnings outside Finmag's own
 # code. Keep strict warnings on the legacy path and relax them for pixi-style
@@ -233,7 +265,11 @@ CFLAGS_NOPCH=$(CFLAGS_OPT) $(CFLAGS_PYTHON) $(CFLAGS_OTHER) $(CFLAGS_WARN) $(CFL
 CFLAGS=$(CFLAGS_NOPCH) $(CFLAGS_USE_PCH)
 
 # The number of make jobs to run in parallel
+ifeq ($(UNAME_S),Darwin)
+N_SIMULTANEOUS_JOBS:=$(shell sysctl -n hw.ncpu)
+else
 N_SIMULTANEOUS_JOBS:=$(shell grep -ci processor /proc/cpuinfo)
+endif
 
 FINMAGDIST_REVISION ?= HEAD
 # Read-only validation builds need native extensions without rewriting the
@@ -319,9 +355,14 @@ test:
 .SECONDEXPANSION:
 
 # Links a Python extension module
+ifeq ($(UNAME_S),Darwin)
+# Resolve Python symbols from the loading interpreter, and find the
+# environment's @rpath dylibs (SUNDIALS, Boost, LAPACK, OpenMP) at run time.
+LDFLAGS_MODULE = -undefined dynamic_lookup -Wl,-rpath,$(PYTHON_PREFIX)/lib
+endif
 %.so :
 	@echo Building shared library: $@
-	$(CXX) $^ $(CFLAGS) $(MODULE_FLAGS) $($(patsubst %.so,%,$(notdir $@))_LDFLAGS) -shared -o $@
+	$(CXX) $^ $(CFLAGS) $(MODULE_FLAGS) $($(patsubst %.so,%,$(notdir $@))_LDFLAGS) -shared -o $@ $(LDFLAGS_MODULE)
 
 # Links a binary executable
 %.bin :
