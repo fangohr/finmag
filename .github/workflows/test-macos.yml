@@ -36,6 +36,15 @@ jobs:
         sw_vers
         pixi run -e dolfinx bash -c 'echo "CXX=${CXX:-<unset>}"; command -v clang++; clang++ --version; python --version'
 
+    # TEMPORARY (port bring-up): diagnose the FK-demag sphere tolerance miss.
+    # Needs the editable install + native build, so it runs those first.
+    - name: Sphere mesh probe (diagnostic, never fails the job)
+      continue-on-error: true
+      run: |
+        pixi run -e dolfinx dolfinx-install-editable > /dev/null
+        WRITE_FINMAG_VERSION=0 pixi run -e dolfinx dolfinx-native-build > /dev/null
+        PYTHONDONTWRITEBYTECODE=1 pixi run -e dolfinx python dev/dolfinx/macos_sphere_probe.py macos-sphere-mesh.npz
+
     - name: Run direct-source DOLFINx gate (verify-dolfinx-m5)
       run: |
         set -o pipefail
@@ -44,6 +53,25 @@ jobs:
     - name: Show native compiler errors
       if: failure()
       run: cat src/finmag/native/compiler_errors.log 2>/dev/null || echo "(no native compiler_errors.log)"
+
+    # TEMPORARY (port bring-up): the verifier stops at the first failing gate.
+    # Run every gate task it lists, without stopping, so one CI run shows all
+    # macOS failures. Remove once test-macos is green.
+    - name: Survey all gates (keep going)
+      if: failure()
+      run: |
+        failed=""
+        for t in $(grep -oE '^pixi run -e dolfinx [a-z0-9-]+' dev/bin/verify-dolfinx-m5 | awk '{print $5}'); do
+          echo "==> $t"
+          if WRITE_FINMAG_VERSION=0 pixi run -e dolfinx "$t" > gate.out 2>&1; then
+            tail -n 1 gate.out
+          else
+            failed="$failed $t"
+            grep -E '^(FAILED|ERROR|E  )' gate.out | head -n 40
+            tail -n 3 gate.out
+          fi
+        done
+        echo "SURVEY FAILED GATES:${failed:- none}"
 
     - name: Summarize gate results
       if: always()
@@ -57,4 +85,5 @@ jobs:
         path: |
           dolfinx-m5.log
           src/finmag/native/compiler_errors.log
+          macos-sphere-mesh.npz
         if-no-files-found: ignore
