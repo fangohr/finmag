@@ -3,9 +3,15 @@ name = "finmag"
 version = "0.1.0"
 description = "First-pass pixi environment for the Finmag Python 3 transition"
 channels = ["conda-forge"]
+# osx-arm64 (Apple Silicon) is supported for the `dolfinx` environment only.
+# The legacy FEniCS-2019 stack has no osx-arm64 builds on conda-forge, so the
+# `legacy` feature below restricts the default environment to linux-64.
+platforms = ["linux-64", "osx-arm64"]
+
+[feature.legacy]
 platforms = ["linux-64"]
 
-[dependencies]
+[feature.legacy.dependencies]
 python = "3.11.*"
 pip = "*"
 setuptools = "*"
@@ -78,6 +84,14 @@ python-gmsh = "*"
 # [Claude Opus 4.8]
 cython = "*"
 h5py = ">=3.16.0,<4"
+# Pin the MPI implementation and BLAS flavour that the linux-64 lock already
+# uses, so osx-arm64 gets the same pair instead of the solver's per-platform
+# default (it otherwise picks a different MPI and BLAS on each platform).
+# Numerical differences between platforms then come only from the compiler
+# and CPU, not from swapped libraries.
+openmpi = "*"
+libblas = { version = "*", build = "*netlib" }
+liblapack = { version = "*", build = "*netlib" }
 
 [feature.dolfinx.activation.env]
 # The DOLFINx port lane can now compile an array-only native surface
@@ -296,9 +310,12 @@ dolfinx-energy-box-probe = "PYTHONDONTWRITEBYTECODE=1 python -m dev.dolfinx.ener
 dolfinx-energy-box-probe-mpi = "PYTHONDONTWRITEBYTECODE=1 mpiexec -n 2 python -m dev.dolfinx.energy_box_probe"
 
 [environments]
+# `default` is the legacy FEniCS-2019 lane (linux-64 only, via the `legacy`
+# feature); `dolfinx` is the DOLFINx port (linux-64 and osx-arm64).
+default = { features = ["legacy"] }
 dolfinx = { features = ["dolfinx"], no-default-feature = true }
 
-[tasks]
+[feature.legacy.tasks]
 # Keep the lazy import contract executable in the FEniCS-2019 environment as
 # well as the focused DOLFINx source lane. [Codex GPT-5.6]
 # SR1 P2.1 adds `test_example.py` (formerly `test_example_dolfinx.py`) here
