@@ -64,6 +64,8 @@ Current workflows on the branch:
 
 - test-fast.yml (push/PR, ~13 min) — the 33-gate M5 aggregate (dev/bin/verify-dolfinx-m5); the everyday green gate. Formerly dolfinx-m5.yml.
 
+- test-macos.yml (pull requests, pushes to main, on demand) — the same 33-gate aggregate on an Apple Silicon (osx-arm64) runner. Not a required check.
+
 - test-python.yml (weekly, and on demand) — a full sweep of the src/finmag suite, which has to come back with failed=0 and errors=0.
 
 - test-slow.yml (on demand) — the heavy examples, run with FINMAG_EXAMPLE_FULL=1.
