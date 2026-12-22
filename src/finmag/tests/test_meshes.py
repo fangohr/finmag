@@ -134,6 +134,8 @@ Ancestor 3/3 -- ``src/finmag/util/mesh_templates_test.py`` (13 functions)
   TOLERANCE CHANGE: TOL2 1e-7 -> 1e-5 -- see the same inline comment (Gmsh
   OCC boolean-fuse discretisation differs measurably from Netgen's for
   combined solids).
+  TOLERANCE CHANGE 2: TOL2 1e-5 -> 2e-5 (register D35) -- osx-arm64 gmsh
+  meshes the fused geometry differently and measures 1.1e-5.
 - test_mesh_difference -> test_template_mesh_difference_volume.
 - test_maxh_with_mesh_primitive -> test_maxh_dispatch_with_mesh_primitive.
 - test_mesh_specific_maxh -> test_specific_maxh_via_create_mesh (gap closed
@@ -210,7 +212,7 @@ from finmag.util.mesh_templates import (
 # Legacy tolerances (mesh_templates_test.py): loose for curved boundaries,
 # exact for planar boxes, intermediate for combined meshes.
 TOL1 = 1e-2
-TOL2 = 1e-5
+TOL2 = 2e-5  # legacy 1e-7; see test_template_mesh_sum_volume and register D35
 TOL3 = 1e-14
 
 
@@ -450,6 +452,11 @@ def test_template_mesh_sum_volume(tmp_path):
     # separate-sum=35612.955630276556), comfortably inside TOL2=1e-5 with
     # headroom but two orders of magnitude looser than legacy's 1e-7 would
     # allow. [Claude Sonnet 5]
+    # TOLERANCE CHANGE 2 (register D35): TOL2 1e-5 -> 2e-5. gmsh meshes this
+    # geometry differently on osx-arm64, where the deviation is 1.1e-5
+    # (fused=35614.62398471624, separate-sum=35614.227034248); linux-64 stays
+    # at ~5.2e-6. 2e-5 keeps ~1.8x headroom over the worse platform.
+    # [Claude Opus 5.5]
     vol1 = mesh_volume(sphere1.create_mesh(maxh=maxh, save_result=False))
     vol2 = mesh_volume(sphere2.create_mesh(maxh=maxh, save_result=False))
     vol3 = mesh_volume(sphere3.create_mesh(maxh=maxh, save_result=False))
