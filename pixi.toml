@@ -75,16 +75,11 @@ liblapack = { version = "*", build = "*netlib" }
 WRITE_FINMAG_VERSION = "0"
 
 [tasks]
-# These tasks are the frozen M4 prototype witness. Keep new production-port
-# tests in the explicitly named dolfinx-src-* tasks below. [Codex GPT-5]
+# Version report of the DOLFINx stack; the first step of both verifiers. The
+# frozen M4 prototype gate's other steps live in dev/bin/verify-dolfinx-m4
+# itself. Keep new production-port tests in the explicitly named
+# dolfinx-src-* tasks below. [Claude Opus 5.5]
 dolfinx-versions = "python dev/dolfinx/version_report.py"
-dolfinx-import = "python -c \"from mpi4py import MPI; import dolfinx; print('dolfinx', dolfinx.__version__, 'rank', MPI.COMM_WORLD.rank)\""
-dolfinx-smoke = "python -c \"from mpi4py import MPI; import numpy as np; from dolfinx import mesh, fem; m = mesh.create_unit_square(MPI.COMM_WORLD, 2, 2); V = fem.functionspace(m, ('Lagrange', 1)); u = fem.Function(V); u.interpolate(lambda x: x[0] + 2*x[1]); print('dofs', V.dofmap.index_map.size_global, 'sum', float(np.sum(u.x.array)))\""
-dolfinx-prototype-pytest = "python -m pytest -q dev/dolfinx"
-# Compatibility alias for commands recorded before the M4 gate was frozen.
-dolfinx-pytest = "python -m pytest -q dev/dolfinx"
-dolfinx-example = "python -m dev.dolfinx.relaxation_example --output /tmp/finmag-dolfinx-relaxation-summary.json"
-dolfinx-restart-example = "python -m dev.dolfinx.restart_example --output /tmp/finmag-dolfinx-restart-state.json"
 # Task 21: make `src/finmag` installable in this environment. `--no-deps`
 # keeps this task from asking pip to (re)resolve numpy/scipy/etc: those are
 # already provided by conda/pixi above, and letting pip touch them risks
@@ -124,14 +119,10 @@ dolfinx-provenance-check = "python -c \"import finmag, os; resolved = os.path.ab
 # Task 21: these `dolfinx-src-*` tasks (and their MPI/native counterparts
 # below) now run against the INSTALLED editable package
 # (`dolfinx-install-editable`) instead of `PYTHONPATH=src`, finishing the
-# "not the final M2 install story" note in `transition-notes.org`. Exactly one
-# fallback task (`dolfinx-src-import-pythonpath-fallback`, just below) keeps
-# the previous `PYTHONPATH=src` mechanism exercised during the transition,
-# per the Task 21 brief; it is intentionally not renamed/duplicated for every
-# other gate; the editable install is the supported path going forward.
-# [Claude Sonnet 5]
+# "not the final M2 install story" note in `transition-notes.org`. The
+# editable install is the supported path. (A transitional
+# `PYTHONPATH=src` fallback task was removed 2026-12-22.) [Claude Opus 5.5]
 dolfinx-src-import = "PYTHONDONTWRITEBYTECODE=1 python -c \"import finmag\""
-dolfinx-src-import-pythonpath-fallback = "PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python -c \"import finmag\""
 # SR1 P2.1 folds the ported `finmag.example` / `set_logging_level` boundary
 # checks into this existing gate (precedent: Task 19 folding
 # `thin_film_demag_test.py` into `dolfinx-src-energies-pytest`).
@@ -275,23 +266,17 @@ dolfinx-src-comparison-pytest = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=
 # master tests. NON-GATING — failures here are the parity backlog inventory
 # (owner decision 2026-07-27). Gated lanes stay the dolfinx-src-*-pytest tasks.
 dolfinx-src-suite-inventory = "PYTHONDONTWRITEBYTECODE=1 python -m pytest -q src/finmag examples --continue-on-collection-errors -p no:cacheprovider --color=no"
-# Pre-source-edit evidence for the local owned/ghost Field contract. These are
-# bounded probes, not production-package tests. [Codex GPT-5.6]
-dolfinx-field-ownership-probe = "PYTHONDONTWRITEBYTECODE=1 python -m dev.dolfinx.field_ownership_probe"
-dolfinx-field-ownership-probe-mpi = "PYTHONDONTWRITEBYTECODE=1 mpiexec -n 2 python -m dev.dolfinx.field_ownership_probe"
-dolfinx-energy-box-probe = "PYTHONDONTWRITEBYTECODE=1 python -m dev.dolfinx.energy_box_probe"
-dolfinx-energy-box-probe-mpi = "PYTHONDONTWRITEBYTECODE=1 mpiexec -n 2 python -m dev.dolfinx.energy_box_probe"
 # User-facing entry points, named in README.md and docs/INSTALL.md. The same
 # commands work on linux-64 and osx-arm64. `setup` is idempotent (a second
 # run only re-registers the editable install). `demo` needs `setup` to have
 # run once; it does not run it itself, so its output is only the
 # simulation's. [Claude Opus 5.5]
 setup = { depends-on = ["dolfinx-install-editable", "dolfinx-native-build", "dolfinx-provenance-check"], description = "Install finmag (editable) and build its native extensions" }
-test = { cmd = "dev/bin/verify-dolfinx-m5", description = "Run the 33 focused gates (what CI runs)" }
+test = { cmd = "dev/bin/verify-dolfinx-m5", description = "Run the 32 focused gates (what CI runs)" }
 demo = { cmd = "python examples/quickstart/barmini.py", description = "Run a small simulation (barmini, about a minute)" }
 
 # macOS: OpenMPI keeps a Unix socket under $TMPDIR, and macOS's default
 # /var/folders/... path can overflow the socket-path limit, so the MPI gates
 # run with TMPDIR=/tmp (as the test-macos CI job does). [Claude Opus 5.5]
 [target.osx-arm64.tasks]
-test = { cmd = "TMPDIR=/tmp dev/bin/verify-dolfinx-m5", description = "Run the 33 focused gates (what CI runs)" }
+test = { cmd = "TMPDIR=/tmp dev/bin/verify-dolfinx-m5", description = "Run the 32 focused gates (what CI runs)" }

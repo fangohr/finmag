@@ -56,7 +56,7 @@ The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64
 
    For your own geometry and materials, use `finmag.sim_with(mesh, Ms, m_init, ...)` with a `dolfinx.mesh.Mesh`; [docs/SUPPORTED.md](docs/SUPPORTED.md) lists what is available, and [`examples/`](examples) has more scripts.
 
-4. Run the tests (the same 33 test groups CI runs; about 15 minutes):
+4. Run the tests (the same 32 test groups CI runs; about 15 minutes):
 
        $ pixi run test
 

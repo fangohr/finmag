@@ -8,7 +8,7 @@ port; branch `dolfinx-parity` was merged in PR #52). For repo conventions aimed 
 
 See [`docs/INSTALL.md`](docs/INSTALL.md) for the pixi install, editable
 install, native build and the one-command verifier
-(`dev/bin/verify-dolfinx-m5`, expect 33/33). Do that first; everything below
+(`dev/bin/verify-dolfinx-m5`, expect 32/32). Do that first; everything below
 assumes a working pixi environment (there is only one: DOLFINx).
 
 ## Test lanes — when to run which
@@ -16,7 +16,7 @@ assumes a working pixi environment (there is only one: DOLFINx).
 Full detail, including the inventory lane and the current pass/fail tally, is
 in `docs/testing.md` (arrives with the restructure). The short version:
 
-- **Fast gate** — `dev/bin/verify-dolfinx-m5` (33 focused port gates, ~13
+- **Fast gate** — `dev/bin/verify-dolfinx-m5` (32 focused port gates, ~13
   min). Run this before every push/PR; it is `test-fast.yml`, the everyday
   green gate.
 - **Full sweep** — `dev/bin/inventory-dolfinx-suite` (the whole `src/finmag`

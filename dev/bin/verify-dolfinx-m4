@@ -2,10 +2,12 @@
 #
 # Run the frozen, isolated DOLFINx M4 prototype verification lane.
 #
-# This does not port Finmag yet; it verifies that pixi can provide a separate
-# DOLFINx environment and execute the reduced M4 mesh, test, output, and
-# restart examples without disturbing the FEniCS-2019 M2/M3 environment. New
-# direct src/finmag port tests do not belong in this frozen gate. [Codex GPT-5]
+# This does not test the src/finmag port; it verifies that the pixi DOLFINx
+# environment can execute the reduced M4 mesh, test, output, and restart
+# prototype examples under dev/dolfinx. (It was written when a separate
+# FEniCS-2019 environment still existed.) New direct src/finmag port tests do
+# not belong in this frozen gate. [Codex GPT-5; header updated by Claude Opus
+# 5.5]
 
 set -euo pipefail
 
@@ -27,17 +29,38 @@ install_tracked_files_guard "${repo_root}" \
 echo "==> pixi run dolfinx-versions"
 pixi run dolfinx-versions
 
-echo "==> pixi run dolfinx-import"
-pixi run dolfinx-import
+# The remaining M4 steps used to be pixi tasks (dolfinx-import,
+# dolfinx-smoke, dolfinx-prototype-pytest, dolfinx-example,
+# dolfinx-restart-example). They are only used by this frozen gate, so they
+# live here since 2026-12-22, with the same commands. The "==>" labels keep
+# the old task names so logs stay comparable. [Claude Opus 5.5]
 
-echo "==> pixi run dolfinx-smoke"
-pixi run dolfinx-smoke
+echo "==> dolfinx-import"
+pixi run python - <<'PY'
+from mpi4py import MPI
+import dolfinx
+print('dolfinx', dolfinx.__version__, 'rank', MPI.COMM_WORLD.rank)
+PY
 
-echo "==> pixi run dolfinx-prototype-pytest"
-pixi run dolfinx-prototype-pytest
+echo "==> dolfinx-smoke"
+pixi run python - <<'PY'
+from mpi4py import MPI
+import numpy as np
+from dolfinx import mesh, fem
+m = mesh.create_unit_square(MPI.COMM_WORLD, 2, 2)
+V = fem.functionspace(m, ('Lagrange', 1))
+u = fem.Function(V)
+u.interpolate(lambda x: x[0] + 2*x[1])
+print('dofs', V.dofmap.index_map.size_global, 'sum', float(np.sum(u.x.array)))
+PY
 
-echo "==> pixi run dolfinx-example"
-pixi run dolfinx-example
+echo "==> dolfinx-prototype-pytest"
+pixi run python -m pytest -q dev/dolfinx
 
-echo "==> pixi run dolfinx-restart-example"
-pixi run dolfinx-restart-example
+echo "==> dolfinx-example"
+pixi run python -m dev.dolfinx.relaxation_example \
+    --output /tmp/finmag-dolfinx-relaxation-summary.json
+
+echo "==> dolfinx-restart-example"
+pixi run python -m dev.dolfinx.restart_example \
+    --output /tmp/finmag-dolfinx-restart-state.json

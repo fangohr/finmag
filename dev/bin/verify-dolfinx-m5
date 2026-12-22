@@ -72,9 +72,10 @@
 # `finmag.native.init` also triggers `make` as an import side effect, but
 # gives a fast, visible failure if the native toolchain breaks), and
 # `dolfinx-provenance-check` (`import finmag` must resolve under this
-# checkout's `src/`). Every `dolfinx-src-*` task migrated off `PYTHONPATH=src`;
-# exactly one fallback step (`dolfinx-src-import-pythonpath-fallback`) keeps
-# that mechanism exercised during the transition. [Claude Sonnet 5]
+# checkout's `src/`). Every `dolfinx-src-*` task migrated off `PYTHONPATH=src`.
+# [Claude Sonnet 5] The one transitional `PYTHONPATH=src` fallback step was
+# removed on 2026-12-22, taking the aggregate from 33 to 32 steps. [Claude
+# Opus 5.5]
 #
 # Task 30 folds in the converted-examples gate (`dolfinx-src-examples-pytest`):
 # the legacy examples/ scripts converted to the ported package and run as
@@ -129,9 +130,6 @@ pixi run dolfinx-provenance-check
 
 echo "==> pixi run dolfinx-src-import"
 pixi run dolfinx-src-import
-
-echo "==> pixi run dolfinx-src-import-pythonpath-fallback"
-pixi run dolfinx-src-import-pythonpath-fallback
 
 echo "==> pixi run dolfinx-src-import-pytest"
 pixi run dolfinx-src-import-pytest

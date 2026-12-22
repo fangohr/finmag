@@ -16,8 +16,8 @@ package (via `dolfinx-install-editable`), not against `src/` on the
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `test-fast.yml` | every push and pull request | `dev/bin/verify-dolfinx-m5` — the 33-gate fast witness (editable install, native build, provenance check, every focused port-gate test incl. MPI probes, the comparison suite, a core Sundials smoke, and the fast examples). ~13 min. This is the everyday green gate. |
-| `test-macos.yml` | every pull request, pushes to `main`, manual dispatch | the same `dev/bin/verify-dolfinx-m5` 33-gate witness on a `macos-15` Apple Silicon runner (`osx-arm64` platform of the pixi environment, `TMPDIR=/tmp` for OpenMPI). Not a required check. Platform-specific test decisions: register D35, D36. |
+| `test-fast.yml` | every push and pull request | `dev/bin/verify-dolfinx-m5` — the 32-gate fast witness (editable install, native build, provenance check, every focused port-gate test incl. MPI probes, the comparison suite, a core Sundials smoke, and the fast examples). ~13 min. This is the everyday green gate. |
+| `test-macos.yml` | every pull request, pushes to `main`, manual dispatch | the same `dev/bin/verify-dolfinx-m5` 32-gate witness on a `macos-15` Apple Silicon runner (`osx-arm64` platform of the pixi environment, `TMPDIR=/tmp` for OpenMPI). Not a required check. Platform-specific test decisions: register D35, D36. |
 | `test-prototypes.yml` | every push and pull request | `dev/bin/verify-dolfinx-m4` — the frozen early-DOLFINx prototype gate (`dev/dolfinx/`), kept as a cheap historical guard. ~1.5 min. |
 | `test-python.yml` | weekly (Mondays 03:00 UTC) + manual dispatch | the full `src/finmag` + `examples` suite inventory (`dev/bin/inventory-dolfinx-suite`), gated on the summary line reading `failed=0 errors=0`. |
 | `test-slow.yml` | manual dispatch only | the heavy example lane with `FINMAG_EXAMPLE_FULL=1` — all seventeen examples at full workload. |
@@ -57,7 +57,7 @@ real before the next was attempted:
   `dev/dolfinx/` prototypes (environment versions, import, a smoke test, the
   prototype pytest suite, and two runnable examples). This is
   `test-prototypes.yml` today.
-- **M5** — the whole port is proven: the 33-gate aggregate — editable
+- **M5** — the whole port is proven: the 32-gate aggregate — editable
   install, native build, provenance check, every focused source test gate
   including MPI probes, the comparison suite, a core Sundials smoke, and the
   fast examples. This is `test-fast.yml` today, run via
@@ -71,7 +71,7 @@ real before the next was attempted:
 capabilities that have not been ported yet. It takes roughly 30 minutes and
 prints one summary line starting `INVENTORY:`.
 
-**This is not a pass/fail verdict** — the 33-gate `verify-dolfinx-m5` is the
+**This is not a pass/fail verdict** — the 32-gate `verify-dolfinx-m5` is the
 verdict. The sweep exists to keep the remaining porting work visible instead
 of silently dropping untested master files. `test-python.yml` is the CI
 wrapper around this sweep; its gate is that the summary line reads
