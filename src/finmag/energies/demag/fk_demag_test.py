@@ -85,13 +85,29 @@ unit_length = 1e-9
 volume = 4 * pi * (radius * unit_length) ** 3 / 3
 
 
+# Frozen linux-64 gmsh mesh of sphere(r=radius, maxh=maxh); see
+# acceptance register D35 and tests/fixtures/gen_sphere_mesh_fixture.py.
+_SPHERE_FIXTURE = os.path.join(os.path.dirname(__file__), os.pardir, os.pardir,
+                               "tests", "fixtures", "sphere_r1_maxh0_2.npz")
+
+
+def _frozen_sphere_mesh():
+    data = np.load(_SPHERE_FIXTURE)
+    serial = MPI.COMM_WORLD.rank == 0
+    cells = data["cells"] if serial else np.empty((0, 4), dtype=np.int64)
+    x = data["x"] if serial else np.empty((0, 3), dtype=np.float64)
+    element = basix.ufl.element("Lagrange", "tetrahedron", 1, shape=(3,))
+    return dm.create_mesh(MPI.COMM_WORLD, cells, element, x)
+
+
 def setup_demag_sphere(Ms):
-    # meshes.sphere now returns a DOLFINx mesh via the netgen/gmsh backend
-    # (master got a dolfin.Mesh). save_result=False is the one deviation from
-    # master's call: the default (True) caches the mesh as sphere-1-0_2.{h5,xdmf}
-    # in the CWD, littering the repo root on every gate run (the artifacts are
-    # not gitignored). The test does not need the cache, so we disable it.
-    mesh = sphere(r=radius, maxh=maxh, save_result=False)
+    # DEVIATION from master (register D35): master meshed the sphere on every
+    # run (meshes.sphere(r=radius, maxh=maxh)). gmsh gives a different mesh
+    # on osx-arm64 (654 vertices vs 661 on linux-64), on which master's
+    # pointwise tolerances below are not met, so these tests load the frozen
+    # linux-64 mesh instead. Tolerances stay master's, verbatim. Mesh
+    # generation itself is covered by tests/test_meshes.py.
+    mesh = _frozen_sphere_mesh()
     # df.FunctionSpace(mesh, 'DG', 0) -> dolfinx.fem.functionspace((family, degree))
     Ms_field = Field(fem.functionspace(mesh, ("DG", 0)), Ms)
     # df.VectorFunctionSpace(mesh, "Lagrange", 1) -> functionspace with shape=(3,)

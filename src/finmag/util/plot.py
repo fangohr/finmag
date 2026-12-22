@@ -163,7 +163,7 @@ def plot_m(sim, component='x', filename=None, figsize=(10, 5),
         # than a Cartesian axis, and so below we have to set
         # origin = 'lower' everywhere.
 
-        if component is 'angle':
+        if component == 'angle':
             theta = np.arctan2(my, mx)
             theta[theta < 0] += 2*np.pi
 
@@ -193,7 +193,7 @@ def plot_m(sim, component='x', filename=None, figsize=(10, 5),
                            cmap=cmap_edited)
             ax.set_title('$m_{}$'.format(component))
 
-    elif component is 'all':
+    elif component == 'all':
         fig = plt.figure(figsize=figsize)
         grid = ImageGrid(fig, 111,
                          nrows_ncols=(1, 3),
@@ -223,13 +223,13 @@ def plot_m(sim, component='x', filename=None, figsize=(10, 5),
         raise ValueError("Component is not valid")
 
     if cbar is True:
-        if component is 'angle':
+        if component == 'angle':
             # Some special handling to print \pi
             # rather than the numbers!
             cbar = ax.cax.colorbar(im,
                                    ticks=np.linspace(0, 2*np.pi, ncbarticks))
 
-            cbarlabels = ['${:.1f} \pi$'.format(x/(np.pi))
+            cbarlabels = [r'${:.1f} \pi$'.format(x/(np.pi))
                           if x != 0.0 else '0.0'
                           for x in np.linspace(0, 2*np.pi, ncbarticks)]
             cbar.ax.set_yticklabels(cbarlabels)

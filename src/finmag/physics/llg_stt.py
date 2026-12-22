@@ -171,7 +171,7 @@ class LLG_STT(object):
     def m_average_fun(self, dx=df.dx):
         """
         Compute and return the average polarisation according to the formula
-        :math:`\\langle m \\rangle = \\frac{1}{V} \int m \: \mathrm{d}V`
+        :math:`\\langle m \\rangle = \\frac{1}{V} \\int m \\: \\mathrm{d}V`
 
         """
 

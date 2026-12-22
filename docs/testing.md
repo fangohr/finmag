@@ -16,11 +16,12 @@ package (via `dolfinx-install-editable`), not against `src/` on the
 | Workflow | Trigger | What it runs |
 |---|---|---|
 | `test-fast.yml` | every push and pull request | `dev/bin/verify-dolfinx-m5` — the 33-gate fast witness (editable install, native build, provenance check, every focused port-gate test incl. MPI probes, the comparison suite, a core Sundials smoke, and the fast examples). ~13 min. This is the everyday green gate. |
+| `test-macos.yml` | every pull request, pushes to `main`, manual dispatch | the same `dev/bin/verify-dolfinx-m5` 33-gate witness on a `macos-15` Apple Silicon runner (`osx-arm64` pixi environment, `TMPDIR=/tmp` for OpenMPI). Not a required check. Platform-specific test decisions: register D35, D36. |
 | `test-prototypes.yml` | every push and pull request | `dev/bin/verify-dolfinx-m4` — the frozen early-DOLFINx prototype gate (`dev/dolfinx/`), kept as a cheap historical guard. ~1.5 min. |
 | `test-python.yml` | weekly (Mondays 03:00 UTC) + manual dispatch | the full `src/finmag` + `examples` suite inventory (`dev/bin/inventory-dolfinx-suite`), gated on the summary line reading `failed=0 errors=0`. |
 | `test-slow.yml` | manual dispatch only | the heavy example lane with `FINMAG_EXAMPLE_FULL=1` — all seventeen examples at full workload. |
 | `docker-image.yml` | manual dispatch only | pulls and smoke-runs the historical `finmag/finmag` Docker Hub images (python2 era). Dormant relic, kept for manual/historical use. |
-| `docker-smoke.yml` | manual dispatch only | builds the pre-pixi Docker image and runs `pytest` inside it (formerly `workflow.yml`). Dormant relic, superseded by the five workflows above. |
+| `docker-smoke.yml` | manual dispatch only | builds the pre-pixi Docker image and runs `pytest` inside it (formerly `workflow.yml`). Dormant relic, superseded by the six workflows above. |
 
 **Inert-until-merge-to-main caveat.** GitHub only fires `schedule` and
 `workflow_dispatch` triggers from a repository's **default branch**, which

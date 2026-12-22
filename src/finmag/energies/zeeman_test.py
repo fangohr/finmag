@@ -716,7 +716,12 @@ def test_dipolar_field_matches_closed_form():
     dotted = v @ moment
     expected = (1.0 / (4 * np.pi)) * (
         3 * v * dotted[:, None] / rr[:, None] ** 5 - moment / rr[:, None] ** 3)
-    np.testing.assert_allclose(H[mask], expected, atol=0, rtol=1e-8)
+    # Components that are exactly zero in closed form (on-axis points) come out
+    # as ~1e-15 round-off on some platforms (osx-arm64), which a pure rtol
+    # check against 0 can never accept. An atol of 1e-13 of the largest field
+    # component absorbs that round-off and nothing else.
+    np.testing.assert_allclose(H[mask], expected, rtol=1e-8,
+                               atol=1e-13 * np.abs(expected).max())
 
 
 def test_dipolar_field_direction_only_with_magnitude():

@@ -202,7 +202,7 @@ def Find_Helix_Length(D, A, Ms, H=[0, 0, 0], K1=0, KAxis=[0, 0, 0],
 
         plt.plot(meshXs * unitLength, ys, 'x-', label="Y")
         plt.plot(meshXs * unitLength, zs, 'x-', label="Z")
-        plt.xlabel("Distance from centre of mesh $(\mathrm{m})$")
+        plt.xlabel(r"Distance from centre of mesh $(\mathrm{m})$")
         plt.ylabel("Magnetisation component")
         plt.axis("tight")
         plt.legend(loc=1)
@@ -221,7 +221,7 @@ def Find_Helix_Length(D, A, Ms, H=[0, 0, 0], K1=0, KAxis=[0, 0, 0],
         ax.spines['bottom'].set_color('#262626')
 
         plt.semilogy(fs, ffty, 'x-')
-        plt.xlabel("Wavenumber $(\mathrm{m}^{-1})$")
+        plt.xlabel(r"Wavenumber $(\mathrm{m}^{-1})$")
         plt.ylabel("Discrete fourier transform of the magnetisation data.")
         plt.axis("tight")
         plt.savefig(plotFileOut + "_fourier_transform.png")
