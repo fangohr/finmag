@@ -93,10 +93,13 @@ endif
 UFC_INC=$(shell if [ -f /usr/include/ufc.h ]; then echo -I/usr/include; else echo -I/usr/lib/python2.7/dist-packages/ffc/backends/ufc/; fi)
 # The directory where to place the extension modules
 MODULE_DIR = ../src/finmag/native
-# Detect the DOLFINx pixi environment (Python 3.12, no legacy DOLFIN/SUNDIALS).
-# Its prefix also contains "/.pixi/", so this must be checked before the general
-# pixi branch below. [Claude Opus 4.8]
-IS_DOLFINX_ENV := $(findstring /envs/dolfinx,$(PYTHON_PREFIX))
+# Detect a DOLFINx environment (Python 3.12, no legacy DOLFIN/SUNDIALS) by
+# whether `dolfinx` is importable, not by the environment's name: the pixi
+# DOLFINx environment is now `default` (`.pixi/envs/default`). find_spec only
+# locates the package, it does not import it. Its prefix also contains
+# "/.pixi/", so this must be checked before the general pixi branch below.
+# [Claude Opus 5.5]
+IS_DOLFINX_ENV := $(shell $(PYTHON) -c 'import importlib.util as u; print("yes" if u.find_spec("dolfinx") else "")' 2>/dev/null)
 # The first pixi probe targets import/construction and SciPy-backed stepping,
 # so build only the native paths needed for the current pixi milestone and
 # fold Sundials back in as that port becomes viable. [Codex GPT-5.4]

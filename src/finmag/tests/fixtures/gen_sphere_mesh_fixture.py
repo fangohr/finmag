@@ -12,7 +12,7 @@ mesh instead of generating one.
 Run in the dolfinx environment on linux-64 (it refuses to run elsewhere, so
 the fixture cannot silently change to another platform's mesh):
 
-    pixi run -e dolfinx python src/finmag/tests/fixtures/gen_sphere_mesh_fixture.py
+    pixi run python src/finmag/tests/fixtures/gen_sphere_mesh_fixture.py
 
 It writes ``sphere_r1_maxh0_2.npz`` next to this file: the DOLFINx geometry
 coordinates ``x`` (float64, N x 3) and the tetrahedron connectivity

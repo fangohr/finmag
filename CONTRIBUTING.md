@@ -1,7 +1,7 @@
 # Contributing to finmag (DOLFINx port)
 
-Audience: a human contributor working on `src/finmag` on branch
-`dolfinx-parity`. For repo conventions aimed at agentic/automated work, see
+Audience: a human contributor working on `src/finmag` on `main` (the DOLFINx
+port; branch `dolfinx-parity` was merged in PR #52). For repo conventions aimed at agentic/automated work, see
 [`AGENTS.md`](AGENTS.md).
 
 ## Environment setup
@@ -9,7 +9,7 @@ Audience: a human contributor working on `src/finmag` on branch
 See [`docs/INSTALL.md`](docs/INSTALL.md) for the pixi install, editable
 install, native build and the one-command verifier
 (`dev/bin/verify-dolfinx-m5`, expect 33/33). Do that first; everything below
-assumes a working `dolfinx` pixi environment.
+assumes a working pixi environment (there is only one: DOLFINx).
 
 ## Test lanes — when to run which
 
@@ -23,11 +23,10 @@ in `docs/testing.md` (arrives with the restructure). The short version:
   tree, ~30 min). This is the **non-gating parity backlog**, not a verdict —
   see `docs/SUPPORTED.md` §7. Its CI equivalent, `test-python.yml`, runs
   weekly and on demand and must come back `failed=0 errors=0`.
-- **Heavy examples** — `FINMAG_EXAMPLE_FULL=1 pixi run -e dolfinx
+- **Heavy examples** — `FINMAG_EXAMPLE_FULL=1 pixi run
   dolfinx-src-examples-pytest`, run on demand (`test-slow.yml` in CI,
-  long-running by design; GitHub scheduling only fires from the default
-  branch, so this workflow is inert on `dolfinx-parity` until merged — run
-  the local command instead).
+  long-running by design; GitHub dispatch only fires from the default
+  branch `main`, so on any other branch run the local command instead).
 - **Legacy oracle** — `dev/bin/run-legacy-oracle` compares against the frozen
   Python-3/FEniCS-2019 commit; there is no in-tree legacy test lane.
 

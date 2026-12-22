@@ -115,101 +115,101 @@ source "${repo_root}/dev/bin/validation-common.sh"
 install_tracked_files_guard "${repo_root}" \
     "first direct-source DOLFINx gate validation"
 
-echo "==> pixi run -e dolfinx dolfinx-versions"
-pixi run -e dolfinx dolfinx-versions
+echo "==> pixi run dolfinx-versions"
+pixi run dolfinx-versions
 
-echo "==> pixi run -e dolfinx dolfinx-install-editable"
-pixi run -e dolfinx dolfinx-install-editable
+echo "==> pixi run dolfinx-install-editable"
+pixi run dolfinx-install-editable
 
-echo "==> pixi run -e dolfinx dolfinx-native-build"
-pixi run -e dolfinx dolfinx-native-build
+echo "==> pixi run dolfinx-native-build"
+pixi run dolfinx-native-build
 
-echo "==> pixi run -e dolfinx dolfinx-provenance-check"
-pixi run -e dolfinx dolfinx-provenance-check
+echo "==> pixi run dolfinx-provenance-check"
+pixi run dolfinx-provenance-check
 
-echo "==> pixi run -e dolfinx dolfinx-src-import"
-pixi run -e dolfinx dolfinx-src-import
+echo "==> pixi run dolfinx-src-import"
+pixi run dolfinx-src-import
 
-echo "==> pixi run -e dolfinx dolfinx-src-import-pythonpath-fallback"
-pixi run -e dolfinx dolfinx-src-import-pythonpath-fallback
+echo "==> pixi run dolfinx-src-import-pythonpath-fallback"
+pixi run dolfinx-src-import-pythonpath-fallback
 
-echo "==> pixi run -e dolfinx dolfinx-src-import-pytest"
-pixi run -e dolfinx dolfinx-src-import-pytest
+echo "==> pixi run dolfinx-src-import-pytest"
+pixi run dolfinx-src-import-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-field-pytest"
-pixi run -e dolfinx dolfinx-src-field-pytest
+echo "==> pixi run dolfinx-src-field-pytest"
+pixi run dolfinx-src-field-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-field-mpi"
-pixi run -e dolfinx dolfinx-src-field-mpi
+echo "==> pixi run dolfinx-src-field-mpi"
+pixi run dolfinx-src-field-mpi
 
-echo "==> pixi run -e dolfinx dolfinx-src-energies-pytest"
-pixi run -e dolfinx dolfinx-src-energies-pytest
+echo "==> pixi run dolfinx-src-energies-pytest"
+pixi run dolfinx-src-energies-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-energies-mpi"
-pixi run -e dolfinx dolfinx-src-energies-mpi
+echo "==> pixi run dolfinx-src-energies-mpi"
+pixi run dolfinx-src-energies-mpi
 
-echo "==> pixi run -e dolfinx dolfinx-src-effectivefield-pytest"
-pixi run -e dolfinx dolfinx-src-effectivefield-pytest
+echo "==> pixi run dolfinx-src-effectivefield-pytest"
+pixi run dolfinx-src-effectivefield-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-effectivefield-mpi"
-pixi run -e dolfinx dolfinx-src-effectivefield-mpi
+echo "==> pixi run dolfinx-src-effectivefield-mpi"
+pixi run dolfinx-src-effectivefield-mpi
 
-echo "==> pixi run -e dolfinx dolfinx-src-llg-pytest"
-pixi run -e dolfinx dolfinx-src-llg-pytest
+echo "==> pixi run dolfinx-src-llg-pytest"
+pixi run dolfinx-src-llg-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-ordering-pytest"
-pixi run -e dolfinx dolfinx-src-ordering-pytest
+echo "==> pixi run dolfinx-src-ordering-pytest"
+pixi run dolfinx-src-ordering-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-scipy-pytest"
-pixi run -e dolfinx dolfinx-src-scipy-pytest
+echo "==> pixi run dolfinx-src-scipy-pytest"
+pixi run dolfinx-src-scipy-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-simulation-pytest"
-pixi run -e dolfinx dolfinx-src-simulation-pytest
+echo "==> pixi run dolfinx-src-simulation-pytest"
+pixi run dolfinx-src-simulation-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-deferred-pytest"
-pixi run -e dolfinx dolfinx-src-deferred-pytest
+echo "==> pixi run dolfinx-src-deferred-pytest"
+pixi run dolfinx-src-deferred-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-native-bem-pytest"
-pixi run -e dolfinx dolfinx-src-native-bem-pytest
+echo "==> pixi run dolfinx-src-native-bem-pytest"
+pixi run dolfinx-src-native-bem-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-demag-pytest"
-pixi run -e dolfinx dolfinx-src-demag-pytest
+echo "==> pixi run dolfinx-src-demag-pytest"
+pixi run dolfinx-src-demag-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-treecode-pytest"
-pixi run -e dolfinx dolfinx-src-treecode-pytest
+echo "==> pixi run dolfinx-src-treecode-pytest"
+pixi run dolfinx-src-treecode-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-restart-output-pytest"
-pixi run -e dolfinx dolfinx-src-restart-output-pytest
+echo "==> pixi run dolfinx-src-restart-output-pytest"
+pixi run dolfinx-src-restart-output-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-dmi-pytest"
-pixi run -e dolfinx dolfinx-src-dmi-pytest
+echo "==> pixi run dolfinx-src-dmi-pytest"
+pixi run dolfinx-src-dmi-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-cubicanis-pytest"
-pixi run -e dolfinx dolfinx-src-cubicanis-pytest
+echo "==> pixi run dolfinx-src-cubicanis-pytest"
+pixi run dolfinx-src-cubicanis-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-timezeeman-pytest"
-pixi run -e dolfinx dolfinx-src-timezeeman-pytest
+echo "==> pixi run dolfinx-src-timezeeman-pytest"
+pixi run dolfinx-src-timezeeman-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-varparams-pytest"
-pixi run -e dolfinx dolfinx-src-varparams-pytest
+echo "==> pixi run dolfinx-src-varparams-pytest"
+pixi run dolfinx-src-varparams-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-meshes-pytest"
-pixi run -e dolfinx dolfinx-src-meshes-pytest
+echo "==> pixi run dolfinx-src-meshes-pytest"
+pixi run dolfinx-src-meshes-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-sundials-pytest"
-pixi run -e dolfinx dolfinx-src-sundials-pytest
+echo "==> pixi run dolfinx-src-sundials-pytest"
+pixi run dolfinx-src-sundials-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-stt-pytest"
-pixi run -e dolfinx dolfinx-src-stt-pytest
+echo "==> pixi run dolfinx-src-stt-pytest"
+pixi run dolfinx-src-stt-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-core-smoke"
-pixi run -e dolfinx dolfinx-src-core-smoke
+echo "==> pixi run dolfinx-src-core-smoke"
+pixi run dolfinx-src-core-smoke
 
-echo "==> pixi run -e dolfinx dolfinx-src-examples-pytest"
-pixi run -e dolfinx dolfinx-src-examples-pytest
+echo "==> pixi run dolfinx-src-examples-pytest"
+pixi run dolfinx-src-examples-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-io-utils-pytest"
-pixi run -e dolfinx dolfinx-src-io-utils-pytest
+echo "==> pixi run dolfinx-src-io-utils-pytest"
+pixi run dolfinx-src-io-utils-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-src-comparison-pytest"
-pixi run -e dolfinx dolfinx-src-comparison-pytest
+echo "==> pixi run dolfinx-src-comparison-pytest"
+pixi run dolfinx-src-comparison-pytest

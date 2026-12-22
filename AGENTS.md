@@ -1,10 +1,13 @@
 # Agent conventions for this repository
 
-Audience: agentic/automated work on `finmag`, branch `dolfinx-parity` (the
-DOLFINx master-parity port). For human-contributor setup and workflow, see
-[`CONTRIBUTING.md`](CONTRIBUTING.md); for the documentation index, see
-[`docs/README.md`](docs/README.md). The historical agent progress log that
-used to live in this file (Python-3/pixi/DOLFINx-M1..M4 narrative) is now
+Audience: agentic/automated work on `finmag`, branch `main`, which holds the
+DOLFINx master-parity port (developed on branch `dolfinx-parity` until its
+merge in PR #52, tag `dolfinx`). `main` has a single pixi environment, the
+DOLFINx one; the FEniCS-2019 environment is gone from `main`. For
+human-contributor setup and workflow, see [`CONTRIBUTING.md`](CONTRIBUTING.md);
+for the documentation index, see [`docs/README.md`](docs/README.md). The
+historical agent progress log that used to live in this file
+(Python-3/pixi/DOLFINx-M1..M4 narrative) is now
 [`docs/archive/agents-progress-log.md`](docs/archive/agents-progress-log.md).
 
 ## Branch-assert guard
@@ -27,7 +30,7 @@ If either does not match what the task explicitly names, stop and report
 declared the first supported subset of the DOLFINx port, documented in
 [`docs/SUPPORTED.md`](docs/SUPPORTED.md). Never move, delete, or re-point
 this tag, and never force-push over the commit it names. Work after `sr1`
-continues on `dolfinx-parity` toward full parity with original `master`
+continues on `main` toward full parity with original `master`
 (tag `python2`, commit `b5015c5a`); see
 [`dolfinx-transition.md`](dolfinx-transition.md) for the full tag ladder.
 

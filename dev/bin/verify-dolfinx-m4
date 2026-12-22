@@ -24,20 +24,20 @@ source "${repo_root}/dev/bin/validation-common.sh"
 install_tracked_files_guard "${repo_root}" \
     "frozen DOLFINx prototype validation"
 
-echo "==> pixi run -e dolfinx dolfinx-versions"
-pixi run -e dolfinx dolfinx-versions
+echo "==> pixi run dolfinx-versions"
+pixi run dolfinx-versions
 
-echo "==> pixi run -e dolfinx dolfinx-import"
-pixi run -e dolfinx dolfinx-import
+echo "==> pixi run dolfinx-import"
+pixi run dolfinx-import
 
-echo "==> pixi run -e dolfinx dolfinx-smoke"
-pixi run -e dolfinx dolfinx-smoke
+echo "==> pixi run dolfinx-smoke"
+pixi run dolfinx-smoke
 
-echo "==> pixi run -e dolfinx dolfinx-prototype-pytest"
-pixi run -e dolfinx dolfinx-prototype-pytest
+echo "==> pixi run dolfinx-prototype-pytest"
+pixi run dolfinx-prototype-pytest
 
-echo "==> pixi run -e dolfinx dolfinx-example"
-pixi run -e dolfinx dolfinx-example
+echo "==> pixi run dolfinx-example"
+pixi run dolfinx-example
 
-echo "==> pixi run -e dolfinx dolfinx-restart-example"
-pixi run -e dolfinx dolfinx-restart-example
+echo "==> pixi run dolfinx-restart-example"
+pixi run dolfinx-restart-example

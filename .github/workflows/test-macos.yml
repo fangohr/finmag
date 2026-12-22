@@ -28,14 +28,13 @@ jobs:
       uses: prefix-dev/setup-pixi@v0.9.3
       with:
         pixi-version: v0.62.1
-        environments: dolfinx
         cache: true
 
     - name: Show platform and toolchain
       run: |
         uname -a
         sw_vers
-        pixi run -e dolfinx bash -c 'echo "CXX=${CXX:-<unset>}"; command -v clang++; clang++ --version; python --version'
+        pixi run bash -c 'echo "CXX=${CXX:-<unset>}"; command -v clang++; clang++ --version; python --version'
 
     - name: Run direct-source DOLFINx gate (verify-dolfinx-m5)
       run: |

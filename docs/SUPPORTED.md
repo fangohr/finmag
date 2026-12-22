@@ -34,10 +34,10 @@ sphere tests) and **D36** (the P2.2a periodic-demag defect does not
 reproduce on macOS).
 
 ```bash
-pixi install -e dolfinx                          # solve/sync the environment
-pixi run -e dolfinx dolfinx-install-editable     # editable install of src/finmag
-pixi run -e dolfinx dolfinx-native-build         # bem_arrays.so, sundials.so, treecode
-dev/bin/verify-dolfinx-m5                        # 33 focused gates; expect 33/33
+pixi install                       # solve/sync the environment
+pixi run dolfinx-install-editable  # editable install of src/finmag
+pixi run dolfinx-native-build      # bem_arrays.so, sundials.so, treecode
+dev/bin/verify-dolfinx-m5          # 33 focused gates; expect 33/33
 ```
 
 ```python
@@ -50,7 +50,7 @@ print(sim.total_energy())           # J
 sim.relax()                         # relax to equilibrium
 ```
 
-`import finmag` must resolve inside this checkout; `pixi run -e dolfinx
+`import finmag` must resolve inside this checkout; `pixi run
 dolfinx-provenance-check` asserts it.
 
 ---
@@ -478,7 +478,7 @@ kept — it was never a CI verdict.** The verdict is
 `dev/bin/verify-dolfinx-m5`'s 33 focused gates. Run the sweep:
 
 ```bash
-dev/bin/inventory-dolfinx-suite      # or: pixi run -e dolfinx dolfinx-src-suite-inventory
+dev/bin/inventory-dolfinx-suite      # or: pixi run dolfinx-src-suite-inventory
 ```
 
 Tally at declaration (2026-07-27, pre-CI-nail-down) — **SUPERSEDED**, see

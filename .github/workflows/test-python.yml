@@ -33,13 +33,13 @@ jobs:
     # verify-dolfinx-m5, so the env build has to happen here instead.
     # [Claude Sonnet 5]
     - name: Install editable package
-      run: pixi run -e dolfinx dolfinx-install-editable
+      run: pixi run dolfinx-install-editable
 
     - name: Build native extensions
-      run: pixi run -e dolfinx dolfinx-native-build
+      run: pixi run dolfinx-native-build
 
     - name: Provenance check
-      run: pixi run -e dolfinx dolfinx-provenance-check
+      run: pixi run dolfinx-provenance-check
 
     - name: Run full-suite inventory (non-gating parity sweep, gated on failed=0 errors=0)
       run: |
