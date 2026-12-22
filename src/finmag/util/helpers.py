@@ -1455,7 +1455,7 @@ def apply_vertexwise(f, *args):
 
         The function that is to be applied to the vertex values.
 
-    \*args:  collection of dolfin.Functions
+    \\*args:  collection of dolfin.Functions
 
         The fields
 
@@ -1605,13 +1605,13 @@ def jpg2avi(jpg_filename, outfilename=None, duration=1, fps=25):
         raise ValueError(
             "jpg_filename must end in '.jpg'. Got: '{}'".format(jpg_filename))
 
-    pattern = re.sub('\.jpg$', '*.jpg', jpg_filename)
-    pattern_escaped = re.sub('\.jpg$', '\*.jpg', jpg_filename)
+    pattern = re.sub(r'\.jpg$', '*.jpg', jpg_filename)
+    pattern_escaped = re.sub(r'\.jpg$', r'\*.jpg', jpg_filename)
     jpg_files = sorted(glob(pattern))
     logger.debug('Found {} jpg files.'.format(len(jpg_files)))
 
     if outfilename is None:
-        outfilename = re.sub('\.jpg$', '.avi', jpg_filename)
+        outfilename = re.sub(r'\.jpg$', '.avi', jpg_filename)
     logger.debug("Using outfilename='{}'".format(outfilename))
     create_missing_directory_components(outfilename)
 
@@ -1672,7 +1672,7 @@ def pvd2avi(pvd_filename, outfilename=None, duration=1, fps=25, **kwargs):
             "pvd_filename must end in '.pvd'. Got: '{}'".format(pvd_filename))
 
     if outfilename == None:
-        outfilename = re.sub('\.pvd$', '.avi', pvd_filename)
+        outfilename = re.sub(r'\.pvd$', '.avi', pvd_filename)
 
     if kwargs.has_key('trim_border') and kwargs['trim_border'] == True:
         logger.warning(

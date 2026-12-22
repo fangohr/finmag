@@ -24,7 +24,7 @@ class VTKSaver(object):
                 "File extension for vtk snapshot file must be '.pvd', "
                 "but got: '{}'".format(ext))
         self.filename = filename
-        self.basename = re.sub('\.pvd$', '', self.filename)
+        self.basename = re.sub(r'\.pvd$', '', self.filename)
 
         if os.path.exists(self.filename):
             if overwrite:

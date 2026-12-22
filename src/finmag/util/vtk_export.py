@@ -82,7 +82,7 @@ class VTK(object):
                     "Removing file '{}' and all associated .vtu files "
                     "(because force_overwrite=True).".format(self.output_file))
                 os.remove(self.output_file)
-                basename = re.sub('\.pvd$', '', self.output_file)
+                basename = re.sub(r'\.pvd$', '', self.output_file)
                 for f in glob.glob(basename + "*.vtu"):
                     os.remove(f)
             else:
