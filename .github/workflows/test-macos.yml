@@ -36,15 +36,6 @@ jobs:
         sw_vers
         pixi run -e dolfinx bash -c 'echo "CXX=${CXX:-<unset>}"; command -v clang++; clang++ --version; python --version'
 
-    # TEMPORARY (port bring-up): diagnose the FK-demag sphere tolerance miss.
-    # Needs the editable install + native build, so it runs those first.
-    - name: Sphere mesh probe (diagnostic, never fails the job)
-      continue-on-error: true
-      run: |
-        pixi run -e dolfinx dolfinx-install-editable > /dev/null
-        WRITE_FINMAG_VERSION=0 pixi run -e dolfinx dolfinx-native-build > /dev/null
-        PYTHONDONTWRITEBYTECODE=1 pixi run -e dolfinx python dev/dolfinx/macos_sphere_probe.py macos-sphere-mesh.npz
-
     - name: Run direct-source DOLFINx gate (verify-dolfinx-m5)
       run: |
         set -o pipefail
@@ -85,5 +76,4 @@ jobs:
         path: |
           dolfinx-m5.log
           src/finmag/native/compiler_errors.log
-          macos-sphere-mesh.npz
         if-no-files-found: ignore
