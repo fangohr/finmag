@@ -1,11 +1,10 @@
 """A first finmag simulation: the small barmini example.
 
-Run it with
+After ``pixi run -e dolfinx setup`` has run once, run it with
 
     pixi run -e dolfinx demo
 
-or, once ``pixi run -e dolfinx setup`` has run, with
-``pixi run -e dolfinx python examples/quickstart/barmini.py``.
+or ``pixi run -e dolfinx python examples/quickstart/barmini.py``.
 
 barmini is a 3 nm x 3 nm x 10 nm permalloy bar, magnetised along (1, 0, 1)
 at the start. The script integrates the Landau-Lifshitz-Gilbert equation for
