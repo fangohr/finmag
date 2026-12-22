@@ -10,6 +10,19 @@ this version supports, how each feature family is validated and to what toleranc
 still waiting to be ported, what was dropped, and how an unavailable surface
 fails.
 
+## Short version
+
+The same three commands work on Linux and on macOS (Apple Silicon):
+
+```sh
+pixi run -e dolfinx setup   # steps 1-4 below: environment, editable install, native build, provenance check
+pixi run -e dolfinx demo    # a small simulation (examples/quickstart/barmini.py), about a minute
+pixi run -e dolfinx test    # dev/bin/verify-dolfinx-m5: the 33 gates CI runs, about 15 minutes
+```
+
+`setup` can be re-run at any time; it only rebuilds what changed. The rest of
+this page explains what these do.
+
 ## Install (pixi)
 
 On macOS (Apple Silicon), first check the extra requirements in
@@ -83,8 +96,9 @@ other CI lanes.
   (`xcode-select --install`). Check with `xcrun --sdk macosx --show-sdk-path`.
 - OpenMPI keeps a Unix socket under `$TMPDIR`, and macOS's default
   (`/var/folders/...`) is long enough to overflow the socket-path limit. The
-  `test-macos` CI job therefore runs with `TMPDIR=/tmp`; if `mpiexec` (the
-  `*-mpi` gates) fails at startup, do the same:
+  `test-macos` CI job and the `test` pixi task on macOS therefore run with
+  `TMPDIR=/tmp`. If you call `dev/bin/verify-dolfinx-m5` or an `mpiexec`
+  task directly and `mpiexec` fails at startup, do the same:
   `TMPDIR=/tmp dev/bin/verify-dolfinx-m5`.
 - Two test-only differences from Linux are recorded owner decisions:
   gmsh meshes the same geometry slightly differently on arm64, so the FK
