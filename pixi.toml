@@ -159,7 +159,10 @@ dolfinx-src-core-smoke = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=1 pytho
 # Task 11a: the array-only FK BEM native surface, compiled and imported in the
 # DOLFINx env with no legacy dolfin. WRITE_FINMAG_VERSION=0 keeps the native
 # `make` from rewriting the tracked version file. [Claude Opus 4.8]
-dolfinx-src-native-bem-pytest = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=1 python -m pytest -q src/finmag/tests/test_native_bem_arrays.py"
+# test_native_build_prefix.py checks that every native module rebuilds when
+# the environment prefix changes (upgrade path for existing checkouts).
+# [Claude Opus 5.5]
+dolfinx-src-native-bem-pytest = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=1 python -m pytest -q src/finmag/tests/test_native_bem_arrays.py src/finmag/tests/test_native_build_prefix.py"
 # Task 11b: the direct DOLFINx FK demag port -- boundary-ordering pin against
 # the 11a golden BEM, analytic uniform-cube demag factor, and coordinate-ordered
 # legacy oracle comparisons (cube + barmini). WRITE_FINMAG_VERSION=0 keeps the
