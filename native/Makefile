@@ -247,9 +247,14 @@ endif
 #       setting in the finmag-dist repository, so this comment is just
 #       to document these flags.
 EIGEN_INCLUDE_DIR ?= $(shell if [ -d "$(PYTHON_PREFIX)/include/eigen3" ]; then echo "$(PYTHON_PREFIX)/include/eigen3"; else echo "/usr/include/eigen3"; fi)
+UNAME_M := $(shell uname -m)
 ifeq ($(UNAME_S),Darwin)
 # -mfpmath=sse is x86-only, and clang rejects it on arm64.
 CFLAGS_OPT ?= -O3 -funroll-loops
+else ifeq ($(UNAME_M),aarch64)
+# Linux on 64-bit Arm (linux-aarch64): -mfpmath=sse is x86-only and GCC
+# rejects it there; GCC accepts -march=native on aarch64.
+CFLAGS_OPT ?= -O3 -funroll-loops -march=native
 else
 CFLAGS_OPT ?= -O3 -funroll-loops -mfpmath=sse -march=native
 endif

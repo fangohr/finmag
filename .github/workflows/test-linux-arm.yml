@@ -1,0 +1,56 @@
+# Linux on 64-bit Arm (linux-aarch64) run of the same 33-gate aggregate that
+# test-fast runs on x86-64 Linux (dev/bin/verify-dolfinx-m5). This is the
+# platform of a Linux container on an Apple Silicon Mac. Not a required
+# check. GitHub's Arm Linux runners are free for public repositories and
+# about as fast as the x86 ones, so this runs on the same triggers as
+# test-fast.
+name: test-linux-arm
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-linux-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up pixi
+      uses: prefix-dev/setup-pixi@v0.9.3
+      with:
+        pixi-version: v0.62.1
+        environments: dolfinx
+        cache: true
+
+    - name: Show platform and toolchain
+      run: |
+        uname -a
+        pixi run -e dolfinx bash -c 'echo "CXX=${CXX:-<unset>}"; "${CXX:-g++}" --version; python --version'
+
+    - name: Run direct-source DOLFINx gate (verify-dolfinx-m5)
+      run: |
+        set -o pipefail
+        dev/bin/verify-dolfinx-m5 2>&1 | tee dolfinx-m5.log
+
+    - name: Show native compiler errors
+      if: failure()
+      run: cat src/finmag/native/compiler_errors.log 2>/dev/null || echo "(no native compiler_errors.log)"
+
+    - name: Summarize gate results
+      if: always()
+      run: dev/bin/ci-summarize-dolfinx-m5 "${{ job.status }}" dolfinx-m5.log >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload verifier log
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: dolfinx-m5-linux-arm-log
+        path: |
+          dolfinx-m5.log
+          src/finmag/native/compiler_errors.log
+        if-no-files-found: ignore
