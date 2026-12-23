@@ -8,6 +8,12 @@ channels = ["conda-forge"]
 # only at the frozen oracle commit via dev/bin/run-legacy-oracle, which uses
 # that commit's own pixi.toml. [Claude Opus 5.5]
 platforms = ["linux-64", "osx-arm64"]
+# pixi.lock uses lock-file format v7, which pixi reads from 0.68 on. Older
+# pixi fails with --locked and, without it, silently re-solves and rewrites
+# pixi.lock in the old v6 format; this makes it stop with a clear message
+# instead. CI pins its own (newer) version in .github/workflows. [Claude
+# Opus 5.5]
+requires-pixi = ">=0.68"
 
 [dependencies]
 # fenics-dolfinx 0.10 needs CPython 3.12+.

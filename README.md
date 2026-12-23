@@ -30,7 +30,7 @@ For production computation, use either the python3 version with dolfin 2019 or t
 
 The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64)**, and CI tests both. The commands are the same on both systems.
 
-1. Install [pixi](https://pixi.sh). On macOS, also install the Xcode Command Line Tools if you have not already (`xcode-select --install`): the native extensions are compiled with them.
+1. Install [pixi](https://pixi.sh), version 0.68 or newer (check with `pixi --version`; update with `pixi self-update`). On macOS, also install the Xcode Command Line Tools if you have not already (`xcode-select --install`): the native extensions are compiled with them.
 
 2. Get the code, install the dependencies, and build finmag (the first run installs about 1.5 GB of packages into `.pixi/` and takes a few minutes):
 

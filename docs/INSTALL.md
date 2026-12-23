@@ -36,6 +36,11 @@ The only supported install path is a regular **editable** install via
 [pixi](https://pixi.sh) and `pyproject.toml` (setuptools, src-layout) — there
 is no published wheel (see [Packaging notes](#packaging-notes)).
 
+You need **pixi 0.68 or newer** (check with `pixi --version`, update with
+`pixi self-update`): `pixi.lock` uses lock-file format v7, and `pixi.toml`
+says so (`requires-pixi`), so an older pixi stops with a clear message
+instead of rewriting the lock file. CI uses pixi 0.87.0.
+
 1. Create/sync the pixi environment (conda-forge `fenics-dolfinx`,
    `mpi4py`, `petsc4py`, `sundials`, the native build toolchain, …):
 
