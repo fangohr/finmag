@@ -76,7 +76,7 @@ Current workflows on `main`:
 
 - docker-smoke.yml, docker-image.yml — dormant, dispatch-only relics from the python2 era (a Docker pytest smoke, and a pull of the old images).
 
-Two caveats. GitHub only fires scheduled and manually dispatched workflows from the default branch, `main`, so test-python and test-slow run only from there; on any other branch, run their equivalents locally. And test-slow does not fit on a hosted runner anyway: those stop after 6 hours, while the full example lane currently needs some 10-13 hours (see [docs/performance.md](docs/performance.md)).
+Two caveats. Scheduled workflows run only on the default branch, `main`, so the weekly test-python sweep always tests `main`; test-python and test-slow can also be started by hand on any branch, because their workflow files are on `main`. test-macos runs on pull requests, on manual dispatch, and on pushes to `main` only. And test-slow does not fit on a hosted runner anyway: those stop after 6 hours, while the full example lane currently needs some 10-13 hours (see [docs/performance.md](docs/performance.md)).
 
 The older python3-m1/m2/m3.yml and python3-core-suite.yml workflows were deleted in July 2026, and workflow.yml became docker-smoke.yml.
 

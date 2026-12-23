@@ -1,10 +1,9 @@
-# CI T6 review fix (2026-07-28): GitHub only fires `schedule` and
-# `workflow_dispatch` from the repository's DEFAULT branch (main). This
-# workflow is therefore inert on `dolfinx-parity` -- it will not run, either
-# on the weekly cron or via manual dispatch, until this branch merges to
-# main. Until then, run the equivalent locally:
+# The weekly `schedule` runs only on the default branch, main. Because this
+# file is on main, a manual `workflow_dispatch` run can target any branch
+# that contains it (Actions tab, or `gh workflow run test-python.yml --ref
+# <branch>`). Local equivalent:
 #   dev/bin/inventory-dolfinx-suite
-# [Claude Sonnet 5]
+# [Claude Opus 5.5; replaces a 2026-07-28 note written before the merge]
 name: test-python
 
 on:

@@ -25,8 +25,8 @@ in `docs/testing.md` (arrives with the restructure). The short version:
   weekly and on demand and must come back `failed=0 errors=0`.
 - **Heavy examples** — `FINMAG_EXAMPLE_FULL=1 pixi run
   dolfinx-src-examples-pytest`, run on demand (`test-slow.yml` in CI,
-  long-running by design; GitHub dispatch only fires from the default
-  branch `main`, so on any other branch run the local command instead).
+  long-running by design; it is dispatch-only, and a manual run can target
+  any branch, see `docs/testing.md`).
 - **Legacy oracle** — `dev/bin/run-legacy-oracle` compares against the frozen
   Python-3/FEniCS-2019 commit; there is no in-tree legacy test lane.
 
