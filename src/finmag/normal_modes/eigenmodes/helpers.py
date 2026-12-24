@@ -2,8 +2,7 @@ from __future__ import division
 import copy
 import logging
 import numpy as np
-import dolfin as df
-from finmag.util.helpers import make_human_readable
+from finmag.util.format_helpers import make_human_readable
 from scipy.sparse.linalg import LinearOperator
 from scipy.sparse import csr_matrix
 from scipy.optimize import minimize_scalar
@@ -235,7 +234,7 @@ def best_linear_combination(v, basis_vecs):
     assert(basis_vecs.shape == (num, N))
     coeffs, residuals, _, _ = _lstsq_compat(basis_vecs.T, v_colvec)
     assert(coeffs.shape == (num, 1))
-    coeffs.shape = (num,)
+    coeffs = coeffs.reshape(num)
     # XXX TODO: Figure out why it can happen that residuals.shape == (0,)!!
     #assert(residuals.shape == (1,))
     if residuals.shape == (0,):
@@ -305,13 +304,10 @@ def as_dense_array(A, dtype=None):
     elif isinstance(A, PETSc.Mat):
         return petsc_matrix_to_numpy_array(A, dtype=dtype)
         #raise NotImplementedError()
-    elif isinstance(A, df.PETScMatrix):
-        # return petsc_matrix_to_dense_array(A.mat(), dtype=dtype)
-        raise NotImplementedError()
     else:
         raise TypeError(
-            "Matrix must be either a scipy LinearOperator, a dolfin "
-            "PETScMatrix or a petsc4py matrix. Got: {}".format(type(A)))
+            "Matrix must be either a scipy LinearOperator "
+            "or a petsc4py matrix. Got: {}".format(type(A)))
 
 
 def as_petsc_matrix(A):
@@ -330,40 +326,17 @@ def as_petsc_matrix(A):
     if isinstance(A, PETSc.Mat):
         return A
 
-    m, n = A.shape
-
-    if isinstance(A, np.ndarray):
-        def get_jth_column(j):
-            return A[:, j]
-    elif isinstance(A, LinearOperator):
-        def get_jth_column(j):
-            e_j = np.zeros(m)
-            e_j[j] = 1.0
-            return A.matvec(e_j)
-    else:
+    if not isinstance(A, (np.ndarray, LinearOperator)):
         raise TypeError("Unkown matrix type: {}".format(type(A)))
-
-    A_petsc = PETSc.Mat().create()
-    A_petsc.setSizes([m, n])
-    A_petsc.setType('aij')  # sparse
-    A_petsc.setUp()
-
-    for j in range(0, n):
-        col = get_jth_column(j)
-        if col.dtype == complex:
-            if np.allclose(col.imag, 0.0):
-                col = col.real
-            else:
-                raise TypeError("Array with complex entries cannot be converted "
-                                "to a PETSc matrix.")
-
-        for i in range(0, m):
-            # We try to keep A_petsc as sparse as possible by only
-            # setting nonzero entries.
-            if col[i] != 0.0:
-                A_petsc[i, j] = col[i]
-    A_petsc.assemble()
-    return A_petsc
+    A = as_dense_array(A)
+    if np.iscomplexobj(A):
+        if not np.allclose(A.imag, 0.0):
+            raise TypeError("Array with complex entries cannot be converted "
+                            "to a PETSc matrix.")
+        A = A.real
+    A_csr = csr_matrix(A)
+    return PETSc.Mat().createAIJ(
+        size=A.shape, csr=(A_csr.indptr, A_csr.indices, A_csr.data))
 
 
 def irregular_interval_mesh(xmin, xmax, n):
@@ -374,27 +347,14 @@ def irregular_interval_mesh(xmin, xmax, n):
     interval.
 
     """
-    # Create an 'empty' mesh
-    mesh = df.Mesh()
+    import basix.ufl
+    import ufl
+    from dolfinx.mesh import create_mesh
+    from mpi4py import MPI
 
-    # Open it in the MeshEditor as a mesh of topological and geometrical
-    # dimension 1
-    editor = df.MeshEditor()
-    editor.open(mesh, 1, 1)
-
-    # We're going to define 5 vertices, which result in 4 'cells' (= intervals)
-    editor.init_vertices(n)
-    editor.init_cells(n - 1)
-
-    coords = (xmax - xmin) * np.random.random_sample(n - 1) + xmin
-    coords.sort(0)
-
-    # Define the vertices and cells with their corresponding indices
-    for (i, x) in enumerate(coords):
-        editor.add_vertex(i, np.array([x], dtype=float))
-    editor.add_vertex(n - 1, np.array([xmax], dtype=float))
-    for i in range(n - 1):
-        editor.add_cell(i, np.array([i, i + 1], dtype='uintp'))
-
-    editor.close()
-    return mesh
+    coords = (xmax - xmin) * np.random.random_sample(n) + xmin
+    coords.sort()
+    coords[0], coords[-1] = xmin, xmax
+    cells = np.column_stack([np.arange(n - 1), np.arange(1, n)]).astype(np.int64)
+    domain = ufl.Mesh(basix.ufl.element("Lagrange", "interval", 1, shape=(1,)))
+    return create_mesh(MPI.COMM_WORLD, cells, domain, coords.reshape(-1, 1))

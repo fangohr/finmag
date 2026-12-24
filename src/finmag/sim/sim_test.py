@@ -2109,17 +2109,22 @@ def test_sim_relax_accepts_filename(tmpdir):
     assert(not os.path.exists('barmini_relaxed.pvd'))
 
 
+def _box_mesh(size, cells):
+    return mesh.create_box(MPI.COMM_WORLD, [np.zeros(3), np.array(size)], cells)
+
+
+def _unit_cube(n):
+    return _box_mesh((1., 1., 1.), (n, n, n))
+
+
 # TODO: Separate the plotting code out so that we can run the
 #       remaining tests without X display. (Max, 20.10.2014)
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
 @pytest.mark.requires_X_display
-@pytest.mark.not_ported
 def test_NormalModeSimulation(tmpdir):
     os.chdir(str(tmpdir))
-    nx = ny = nz = 2
-    mesh = df.UnitCubeMesh(nx, ny, nz)
+    mesh = _unit_cube(2)
     sim = normal_mode_simulation(
         mesh, Ms=8e5, A=13e-12, m_init=[1, 0, 0], alpha=1.0, unit_length=1e-9, H_ext=[1e5, 1e3, 0], name='sim')
     sim.relax(stopping_dmdt=10.0)
@@ -2186,70 +2191,48 @@ def test_NormalModeSimulation(tmpdir):
                          1e4, 0, 0], save_m_every=2e-13, m_snapshots_filename='foobar/foo_m.npy')
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
-@pytest.mark.slow
-@pytest.mark.not_ported
-def test_normal_mode_simulation_with_periodic_boundary_conditions_1x1(tmpdir):
+def _periodic_film(repeats=1, demag_solver=None):
+    return normal_mode_simulation(
+        _box_mesh((30. * repeats, 6., 3.), (6 * repeats, 2, 1)), Ms=8e5,
+        m_init=[1, 0, 0], A=13e-12, H_ext=[1e5, 0, 0], unit_length=1e-9,
+        pbc='2d', demag_solver=demag_solver, name='film')
+
+
+def test_periodic_normal_mode_agrees_with_kittel_formula_for_a_film(tmpdir):
     os.chdir(str(tmpdir))
-    csg_string = textwrap.dedent("""
-        algebraic3d
-        solid cube = orthobrick (0, 0, 0; 50, 50, 3) -maxh = 3.0;
-        solid cyl = cylinder (25, 25, 0; 25, 25, 1; 20);
-        solid crystal = cube and not cyl;
-        tlo crystal;
-        """)
-    mesh = from_csg(csg_string)
-    sim = normal_mode_simulation(
-        mesh, Ms=8e5, m_init=[1, 1, 0], A=13e-12, H_ext=None, unit_length=1e-9, pbc='1d')
-    sim.relax()
-    sim.save_vtk('m_relaxed.pvd')
-    omega, w, relerr = sim.compute_normal_modes(solver='scipy_sparse')
-    sim.plot_spatially_resolved_normal_mode(0, outfilename='mode_0.png')
-    sim.plot_spatially_resolved_normal_mode(1, outfilename='mode_1.png')
-    sim.plot_spatially_resolved_normal_mode(2, outfilename='mode_2.png')
-    sim.export_eigenmode_animations(
-        [0, 1, 2], directory='animations', create_movies=False)
+    sim = _periodic_film(demag_solver='FMM')
+    freqs, _, _ = sim.compute_normal_modes(n_values=3, solver='scipy_dense')
+    H, Ms = 1e5, 8e5
+    kittel = gamma * sqrt(H * (H + Ms)) / (2 * pi) / 1e9
+    assert np.isclose(freqs[0], kittel, rtol=2e-3)
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
-@pytest.mark.slow
-@pytest.mark.not_ported
-def test_normal_mode_simulation_with_periodic_boundary_conditions_9x9(tmpdir):
+def test_normal_modes_with_periodic_boundary_conditions(tmpdir):
+    """The modes of one tile are also modes of a mesh of three tiles."""
     os.chdir(str(tmpdir))
-    csg_string = textwrap.dedent("""
-        algebraic3d
-        solid cube = orthobrick (0, 0, 0; 150, 150, 3) -maxh = 10.0;
-        solid cylA = cylinder (25,   25, 0; 25,   25, 1; 20);
-        solid cylB = cylinder (75,   25, 0; 75,   25, 1; 20);
-        solid cylC = cylinder (125,  25, 0; 125,  25, 1; 20);
-        solid cylD = cylinder (25,   75, 0; 25,   75, 1; 20);
-        solid cylE = cylinder (75,   75, 0; 75,   75, 1; 20);
-        solid cylF = cylinder (125,  75, 0; 125,  75, 1; 20);
-        solid cylG = cylinder (25,  125, 0; 25,  125, 1; 20);
-        solid cylH = cylinder (75,  125, 0; 75,  125, 1; 20);
-        solid cylI = cylinder (125, 125, 0; 125, 125, 1; 20);
-        solid crystal = cube and not cylA and not cylB and not cylC and not cylD and not cylE and not cylF and not cylG and not cylH and not cylI;
-        tlo crystal;
-        """)
-    mesh = from_csg(csg_string)
-    sim = normal_mode_simulation(
-        mesh, Ms=8e5, m_init=[1, 0, 0], A=13e-12, H_ext=None, unit_length=1e-9, pbc='1d')
-    sim.relax()
-    sim.save_vtk('m_relaxed.pvd')
-    omega, w, relerr = sim.compute_normal_modes(solver='scipy_sparse')
-    sim.plot_spatially_resolved_normal_mode(0, outfilename='mode_0.png')
-    sim.plot_spatially_resolved_normal_mode(1, outfilename='mode_1.png')
-    sim.plot_spatially_resolved_normal_mode(2, outfilename='mode_2.png')
-    sim.export_eigenmode_animations(
-        [0, 1, 2], directory='animations', create_movies=False)
+    one, three = _periodic_film(1), _periodic_film(3)
+    freqs, w, _ = one.compute_normal_modes(n_values=3, solver='scipy_dense')
+    assert w.shape == (len(freqs), 2 * len(one.mesh.geometry.x))
+    all_freqs, _, _ = three.compute_normal_modes(
+        n_values=20, solver='scipy_dense')
+    for freq in freqs:
+        assert abs(all_freqs - freq).min() < 1e-6 * abs(freq)
+    # The uniform mode, and waves along +x and -x, which have one frequency.
+    assert np.isclose(freqs[0], gamma * 1e5 / (2 * pi) / 1e9, rtol=1e-6)
+    assert np.isclose(freqs[1], freqs[2], rtol=1e-6)
+
+    one.plot_spatially_resolved_normal_mode(0, outfilename='mode_0.png')
+    assert os.path.exists('mode_0.png')
+    one.export_eigenmode_animations(
+        [0, 1], directory='animations', create_movies=False,
+        num_snapshots_per_cycle=5)
+    assert len(glob('animations/*/*.pvd')) == 2
+    assert len(glob('animations/*/*.vtu')) == 10
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
-@pytest.mark.not_ported
 def test_H_ext_is_set_correcy_in_normal_mode_simulation(tmpdir):
     os.chdir(str(tmpdir))
-    nx = ny = nz = 2
-    mesh = df.UnitCubeMesh(nx, ny, nz)
+    mesh = _unit_cube(2)
 
     def check_H_ext(sim, value):
         if value == None:
@@ -2270,8 +2253,6 @@ def test_H_ext_is_set_correcy_in_normal_mode_simulation(tmpdir):
     run_check(None, None, None, None)
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
-@pytest.mark.not_ported
 def test_compute_normal_modes(tmpdir):
     """
     Compute normal modes of a simple disk system and export a couple
@@ -2352,8 +2333,6 @@ def test_compute_eigenmode_animations(tmpdir):
     assert(len(glob('movies_03/*.avi')) == 2)
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
-@pytest.mark.not_ported
 def test_compute_normal_modes_with_different_solvers(tmpdir):
     """
     Compute normal modes of a simple nanodisk using various representative
@@ -2434,9 +2413,7 @@ def test_compute_normal_modes_with_different_solvers(tmpdir):
     #assert_define_same_eigenspace(w4b, w1)
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
 @pytest.mark.requires_X_display
-@pytest.mark.not_ported
 def test_plot_spatially_resolved_normal_modes(tmpdir):
     """
     Test plotting of spatially resolved normal mode profiles
@@ -2668,9 +2645,7 @@ def test_compute_energies_with_non_normalised_m(tmpdir):
                     sim.compute_energy(name), a ** exponent * energies[name], atol=0, rtol=1e-12))
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
 @pytest.mark.requires_X_display
-@pytest.mark.not_ported
 def test_compute_and_plot_power_spectral_density_in_mesh_region(tmpdir):
     """
     Create a simulation with two mesh regions, where the magnetisation
@@ -2717,33 +2692,15 @@ def test_compute_and_plot_power_spectral_density_in_mesh_region(tmpdir):
     sim.run_ringdown(t_end, alpha=fun_alpha, H_ext=fun_H_ext,
                      save_m_every=t_step, m_snapshots_filename='m_precession.npy')
 
-    # Create an analytic solution for the precession in region #1 with
-    # which we can compare.
-    H = H_ext_1[2]
-    m_analytic = make_analytic_solution(H, alpha1)
-
-    m_dynamics = np.array([m_analytic(t) for t in ts])
-    mx = m_dynamics[:, 0]
-    my = m_dynamics[:, 1]
-    mz = m_dynamics[:, 2]
-
-    num_vertices = mesh.num_vertices()
-    psd_mx_expected = num_vertices * np.absolute(np.fft.rfft(mx)) ** 2
-    psd_my_expected = num_vertices * np.absolute(np.fft.rfft(my)) ** 2
-    psd_mz_expected = num_vertices * np.absolute(np.fft.rfft(mz)) ** 2
-
-    sim._compute_spectrum(
-        use_averaged_m=False, mesh_region='left', t_step=t_step, t_ini=t_ini, t_end=t_end)
-
-    # XXX TODO: The following check doesn't work yet - I'm not even
-    #           sure it's correct. Double-check this, or find a better
-    #           check (perhaps check the location of the peaks?!?)
-    #
-    # Check that the analytically determined power spectra are the same as the computed ones.
-    # RTOL = 1e-10
-    # assert(np.allclose(psd_mx_expected, sim.psd_mx, atol=0, rtol=RTOL))
-    # assert(np.allclose(psd_my_expected, sim.psd_my, atol=0, rtol=RTOL))
-    # assert(np.allclose(psd_mz_expected, sim.psd_mz, atol=0, rtol=RTOL))
+    # Each region only shows its own frequency.
+    resolution = 1 / (t_end - t_ini)
+    for region, omega in (('left', omega1), ('right', omega2)):
+        sim._compute_spectrum(
+            use_averaged_m=False, mesh_region=region, t_step=t_step, t_ini=t_ini, t_end=t_end)
+        key = (region, False)
+        # without the change of the average, at zero frequency
+        peak = 1 + np.argmax(sim.psd_mx[key][1:])
+        assert abs(sim.psd_freqs[key][peak] - omega / (2 * pi)) < resolution
 
     sim.plot_spectrum(t_step=t_step, t_ini=t_ini, t_end=t_end,
                       mesh_region='left', ticks=11, outfilename='spectrum_left.png')
@@ -2777,8 +2734,6 @@ def test_regression_schedule_switch_off_field(tmpdir):
     sim.run_until(5e-12)
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation.run_ringdown H_ext intended-behaviour documentation (deferred: normal modes)", strict=True)
-@pytest.mark.not_ported
 def test_document_intended_behaviour_for_H_ext(tmpdir, debug=False):
     """
     The purpose of this test is simply to document how the argument
@@ -2789,7 +2744,7 @@ def test_document_intended_behaviour_for_H_ext(tmpdir, debug=False):
 
     """
     os.chdir(str(tmpdir))
-    mesh = df.UnitCubeMesh(3, 3, 3)
+    mesh = _unit_cube(3)
 
     # Create a simulation with an external field
     sim = normal_mode_simulation(mesh, Ms=8.6e5, alpha=0.0, m_init=[1, 0, 0],
@@ -2928,8 +2883,6 @@ def test_m_average_is_robust_with_respect_to_mesh_discretization(tmpdir, debug=F
             color_by_axis='y', glyph_scale_factor=2, outfile='nanostrip.png')
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
-@pytest.mark.not_ported
 def test_eigenfrequencies_scale_with_gyromagnetic_ratio(tmpdir):
     """
     The eigenfrequencies should scale linearly with the value of gamma in the simulation.
@@ -2939,7 +2892,7 @@ def test_eigenfrequencies_scale_with_gyromagnetic_ratio(tmpdir):
     os.chdir(str(tmpdir))
 
     # Create a small test simulation and compute its eigenfrequencies
-    mesh = df.BoxMesh(df.Point(0, 0, 0), df.Point(10, 20, 3), 3, 6, 1)
+    mesh = _box_mesh((10., 20., 3.), (3, 6, 1))
     sim = normal_mode_simulation(
         mesh, m_init=[1, 0, 0], Ms=8e5, A=13e-12, unit_length=1e-9)
     omega_ref, _, _ = sim.compute_normal_modes()
@@ -2952,7 +2905,7 @@ def test_eigenfrequencies_scale_with_gyromagnetic_ratio(tmpdir):
         assert np.allclose(omega, a * omega_ref)
 
 
-@pytest.mark.xfail(reason="not ported: NormalModeSimulation/eigenmode module-level surface (deferred: normal modes)", strict=True)
+@pytest.mark.xfail(reason="not ported: sim.plot_dynamics", strict=True)
 @pytest.mark.requires_X_display
 @pytest.mark.not_ported
 def test_plot_dynamics(tmpdir):

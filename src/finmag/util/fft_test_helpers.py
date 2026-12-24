@@ -1,7 +1,6 @@
 import os
 import numpy as np
 import matplotlib.pyplot as plt
-import subprocess as sp
 from numpy import sqrt, sin, cos, pi, exp, real, conj
 
 
@@ -31,14 +30,10 @@ def create_test_ndt_file(dirname, t_step, t_ini, t_end, omega, alpha, debug=Fals
         ax.plot(ts, mz)
         fig.savefig(os.path.join(dirname, 'm_vs_t.png'))
 
-    # Save the data to a .ndt file. The sed commands add the two header lines
-    # which are required by the file format.
+    # Save the data to a .ndt file with its two header lines.
     ndt_filename = os.path.join(dirname, 'fake_relaxation.ndt')
-    np.savetxt(ndt_filename, data)
-    sp.check_call(
-        "sed -i '1 i # time  m_x  m_y  m_z' ./fake_relaxation.ndt", shell=True)
-    sp.check_call(
-        "sed -i '2 i # <s>   <>   <>   <>' ./fake_relaxation.ndt", shell=True)
+    np.savetxt(ndt_filename, data, comments='# ',
+               header='time  m_x  m_y  m_z\n<s>   <>   <>   <>')
 
     return ndt_filename
 

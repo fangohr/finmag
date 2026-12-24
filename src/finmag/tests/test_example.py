@@ -6,13 +6,12 @@ boundaries (dolfin-free import, curated by-name deferral for unported
 examples) are a DOLFINx-port-only concern. This file validates that ported
 contract: ``finmag.example`` (``bar``/``barmini``/``nanowire``) and
 ``set_logging_level`` import and run with no legacy ``dolfin``, while the
-still-unported ``sphere_inside_airbox``/``normal_modes`` fail by name.
+still-unported ``sphere_inside_airbox`` fails by name.
 
 These checks pin down that the small "standard simulation" examples that the
 manual leans on (``bar``, ``barmini``, ``nanowire``) and the public
 ``set_logging_level`` helper work in the DOLFINx environment with no legacy
-``dolfin`` anywhere, and that the two genuinely unported example surfaces
-(``sphere_inside_airbox`` and ``normal_modes``) fail with a curated,
+``dolfin`` anywhere, and that the unported example (``sphere_inside_airbox``) fails with a curated,
 feature-naming ``NotImplementedError`` instead of a raw
 ``ModuleNotFoundError: No module named 'dolfin'``.
 
@@ -220,10 +219,7 @@ def test_helpers_still_reexports_set_logging_level():
 @pytest.mark.parametrize(
     "expression, feature",
     [
-        ("finmag.NormalModeSimulation", "NormalModeSimulation"),
-        ("finmag.normal_mode_simulation", "normal_mode_simulation"),
         ("finmag.example.sphere_inside_airbox", "sphere_inside_airbox"),
-        ("finmag.example.normal_modes", "normal_modes"),
     ],
 )
 def test_deferred_surfaces_raise_named_not_implemented_error(expression, feature):

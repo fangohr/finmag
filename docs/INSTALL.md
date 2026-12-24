@@ -20,7 +20,7 @@ The same three commands work on Linux and on macOS (Apple Silicon):
 ```sh
 pixi run setup   # steps 1-4 below: environment, editable install, native build, provenance check
 pixi run demo    # a small simulation (examples/quickstart/barmini.py), about a minute
-pixi run test    # dev/bin/verify-dolfinx-m5: the 32 gates CI runs, about 15 minutes
+pixi run test    # dev/bin/verify-dolfinx-m5: the 33 gates CI runs, about 15 minutes
 ```
 
 `setup` can be re-run at any time; it only rebuilds what changed. The rest of
@@ -83,8 +83,8 @@ instead of rewriting the lock file. CI uses pixi 0.87.0.
 dev/bin/verify-dolfinx-m5
 ```
 
-Expect **32/32 green**. This performs the editable install, native build and
-provenance check itself, then runs the 32 focused port gates — do not re-run
+Expect **33/33 green**. This performs the editable install, native build and
+provenance check itself, then runs the 33 focused port gates — do not re-run
 steps 1–4 redundantly unless you are diagnosing an install/build failure. See
 `testing.md` (arrives with the restructure) for what each gate means and the
 other CI lanes.
@@ -102,7 +102,7 @@ other CI lanes.
   `TMPDIR=/tmp dev/bin/verify-dolfinx-m5`.
 - One test-only difference from Linux is a recorded owner decision:
   gmsh meshes the same geometry slightly differently on arm64, so the FK
-  demag sphere tests use a frozen Linux mesh (register **D35**). All 32 gates pass on macOS; the core physical-time
+  demag sphere tests use a frozen Linux mesh (register **D35**). All 33 gates pass on macOS; the core physical-time
   smoke (`dolfinx-src-core-smoke`) reproduces the Linux `m_average`
   bit for bit on an Apple Silicon Mac; one earlier `macos-15` CI run
   differed from it in the last digit of one component.

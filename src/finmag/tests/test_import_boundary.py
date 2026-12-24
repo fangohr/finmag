@@ -246,39 +246,18 @@ def test_no_unported_optional_energies_remain():
     assert not any(flag for (_module, _attr, flag) in _LAZY_EXPORTS.values())
 
 
-def test_unported_public_access_raises_a_named_not_implemented_error():
-    """Historical note: before SR1 P2.1, accessing an unported legacy-dolfin
-    public name such as ``finmag.NormalModeSimulation`` in the DOLFINx
-    environment surfaced the raw ``ModuleNotFoundError: No module named
-    'dolfin'`` (see this test's previous version in git history for that exact
-    probe). The rationale then was that the boundary must report the *real*
-    missing dependency rather than swallow it. SR1 P2.1 keeps that honesty but
-    upgrades the diagnosis: the lazy boundary now checks
-    ``importlib.util.find_spec("dolfin")`` itself and raises a curated
-    ``NotImplementedError`` that NAMES the deferred feature, which is strictly
-    more informative than an import traceback pointing at an internal module.
-    The legacy lane (where ``dolfin`` IS installed) still resolves the real
-    object, so this test only applies without legacy dolfin.
-    [Claude Opus 4.8]"""
+def test_normal_modes_are_available_without_legacy_dolfin():
     if importlib.util.find_spec("dolfin") is not None:
         pytest.skip("This check is for the DOLFINx environment without legacy dolfin.")
 
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import finmag; finmag.NormalModeSimulation",
-        ],
-        cwd=str(REPO_ROOT),
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": str(SRC_ROOT)},
-        capture_output=True,
-        text=True,
+    _run_isolated(
+        """
+import finmag
+assert issubclass(finmag.NormalModeSimulation, finmag.Simulation)
+assert callable(finmag.normal_mode_simulation)
+assert callable(finmag.example.normal_modes.disk)
+"""
     )
-
-    assert result.returncode != 0
-    assert "NotImplementedError" in result.stderr
-    assert "NormalModeSimulation" in result.stderr
-    assert "No module named 'dolfin'" not in result.stderr
 
 
 @pytest.mark.skipif(

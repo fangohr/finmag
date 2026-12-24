@@ -1,4 +1,4 @@
-# macOS (Apple Silicon, osx-arm64) run of the same 32-gate aggregate that
+# macOS (Apple Silicon, osx-arm64) run of the same 33-gate aggregate that
 # test-fast runs on Linux (dev/bin/verify-dolfinx-m5). Not a required check.
 # Runs on pull requests and on pushes to main (macOS runners are slower than
 # test-fast's Linux runner, so not on every branch push), and on demand.

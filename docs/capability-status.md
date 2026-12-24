@@ -101,8 +101,8 @@ explicit opt-in.
 
 | ID | Capability | Status | Current evidence and boundary | SR1 |
 |---|---|---|---|---|
-| C01 | Install, native build, provenance, aggregate CI | **ported** | Editable pixi install with native BEM/CVODE/treecode builds and a green 32-gate verifier; `h5py` (`1a9df5eb`) was the only new SR1 runtime dependency, added for the `Field` HDF5 round-trip (see C04). See [SUPPORTED.md §1](SUPPORTED.md). | required, green |
-| C02 | Package import and top-level compatibility exports | **partial** | Core imports and `finmag.example`/`set_logging_level` now work dolfin-free (`626dfcc8`); the submodule-import spelling and `finmag.util.helpers`-as-a-module gaps are the two known holes named in [SUPPORTED.md §7](SUPPORTED.md). | everyday exports are blockers; normal-mode exports later |
+| C01 | Install, native build, provenance, aggregate CI | **ported** | Editable pixi install with native BEM/CVODE/treecode builds and a green 33-gate verifier; `h5py` (`1a9df5eb`) was the only new SR1 runtime dependency, added for the `Field` HDF5 round-trip (see C04). See [SUPPORTED.md §1](SUPPORTED.md). | required, green |
+| C02 | Package import and top-level compatibility exports | **partial** | Core imports and `finmag.example`/`set_logging_level` now work dolfin-free (`626dfcc8`); importing `finmag.util.helpers` as a module is the known hole named in [SUPPORTED.md §7](SUPPORTED.md). | everyday exports are blockers |
 | C03 | Mesh generation | **partial** | Common Gmsh/OCC mesh generation replaces Netgen (with a documented `maxh` density-drift caveat) and mesh diagnostics (`mesh_info`, `mesh_size`, `length_scales`) are restored (`868f664d`); Netgen's binary backend, `nmesh_to_dolfin` and specialist generators remain unavailable. See [decisions.md §2](decisions.md) and [SUPPORTED.md §2.5](SUPPORTED.md). | common subset required; probe Netgen need before any port; specialist generators not now; mesh diagnostics now ported |
 | C04 | `Field` data model and inspection | **partial** | Constants/callables/arrays, point probing, `cross`/`dot`/coercion (`c59f3438`), `from_generic_vector` (`ef92eb7d`) and HDF5 round-trip are ported, with one known minor gap left as-is (scalar-Field multiply/divide does not itself guard a mismatched-space same-node-count scramble, matching legacy); `__add__`, VTK/XDMF function readback and plotting remain blockers. See [SUPPORTED.md §2.3](SUPPORTED.md). | owner selected these missing operations for SR1; `cross`/`dot`/coercion, `from_generic_vector` and HDF5 round-trip now ported (`__add__` still deferred); plotting (see C12) and VTK/XDMF readback remain blockers |
 | C05 | Spatial parameters and regions | **ported** | Varying `Ms`/`A`/`K`/`D`/axis/alpha and region energies/averages are oracle/regression-tested; region-restricted *field* output remains separate, unported I/O. See [SUPPORTED.md §2.4](SUPPORTED.md). | required, green |
@@ -117,7 +117,7 @@ explicit opt-in.
 | C14 | Point/topology utilities | **ported** | Point evaluation, `get_spherical`, skyrmion number/density are analytic/regression-tested, subject to the D22 outer-face-probe caveat. See [SUPPORTED.md §3.1](SUPPORTED.md). | required, green |
 | C15 | Converted examples | **partial (declaration-qualified)** | 15 of 17 FULL-lane examples are witnessed green at full workload at SR1 declaration; the remaining two (`std_prob_4` full trace, `magnetic_grain` full physics) are deferred by owner decision to a re-run after the post-SR1 performance work. See [SUPPORTED.md §3.3](SUPPORTED.md). | declaration-qualified; completing the two deferred entries is named post-perf follow-up |
 | C16 | Thermal SLLG and LLB | **deferred** | The legacy surface remains tied to unported modules/native code, retained for a later full-parity decision. See [decisions.md §8](decisions.md). | Not now; retain for later full-parity decision/work |
-| C17 | Normal modes, eigensolvers, ringdown and FFT/PSD | **planned** | Top-level `NormalModeSimulation`/`normal_mode_simulation` raise a curated `NotImplementedError`, but the submodule spelling still reaches legacy `dolfin` directly (C02); required for full parity, deferred past SR1. See [decisions.md §8](decisions.md). | after SR1; required for full parity |
+| C17 | Normal modes, eigensolvers, ringdown and FFT/PSD | **partial** | `NormalModeSimulation`, the SciPy and SLEPc eigensolvers, ringdown, spectra (also per region) and `.pvd` animations work, also with `pbc`. Eigenfrequencies are tested against the Kittel formulas of a sphere and a film. Movies need ParaView and are not ported. See [normal-modes.md](normal-modes.md). | movies later |
 | C18 | Path methods | **deferred** | No public GNEB API/workflow exists on original `master`, so it is not an interface-parity requirement; legacy NEB variants remain unclassified pending inventory. See [decisions.md §8](decisions.md). | after SR1 |
 | C19 | Parallel and periodic simulation surfaces | **partial** | Ownership-sensitive MPI probes and treecode periodic `MacroGeometry` work; serial `Simulation(pbc='1d'/'2d')` works by pairing the nodes of opposite faces (D19); general MPI stepping is deferred. See [decisions.md §8](decisions.md). | MPI stepping later |
 | C20 | OOMMF/Nmag/Magpar comparison workflows | **partial** | SR1 restored several checked-data Nmag/Magpar comparisons as live witnesses (exchange to `9e-8`, anisotropy to the D29-quantified ~8% mesh-drift residual); the dedicated OOMMF suite and all live reference runners remain unavailable. See [decisions.md §5.3](decisions.md) and [SUPPORTED.md §3.4](SUPPORTED.md). | selected checked-data comparisons largely restored (Nmag + Magpar witnessed, one OOMMF assertion); OOMMF comparison suite and live runners later/review |
@@ -128,13 +128,8 @@ explicit opt-in.
 
 1. Substantially resolved in `626dfcc8` (P2.1): `finmag.set_logging_level` and
    `finmag.example` now work in the DOLFINx environment, and
-   `finmag.NormalModeSimulation`, `finmag.normal_mode_simulation`,
-   `example.sphere_inside_airbox` and `example.normal_modes` fail by feature
-   name. What remains is the submodule-import spelling: `from
-   finmag.example.normal_modes import disk` (`src/finmag/sim/sim_test.py:1506`)
-   is a real submodule import, not attribute access, so it still raises raw
-   `ModuleNotFoundError: No module named 'dolfin'`; it belongs with the
-   normal-modes port slice. Separately, `finmag.util.helpers` as a whole still
+   `example.sphere_inside_airbox` fails by feature name. What remains is that
+   `finmag.util.helpers` as a whole still
    imports legacy `dolfin` at module scope and remains unimportable in the
    DOLFINx environment (only the `set_logging_level` re-export was moved out);
    its full port is its own slice.

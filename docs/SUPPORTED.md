@@ -27,7 +27,7 @@ recorded owner decision, not an informal note.
 ## 1. Install and first simulation
 
 **Platforms:** Linux (`linux-64`) and macOS on Apple Silicon (`osx-arm64`).
-CI runs the 32 gates on both. On macOS see the
+CI runs the 33 gates on both. On macOS see the
 [macOS notes](INSTALL.md#macos-notes) (Xcode Command Line Tools; `TMPDIR`
 for MPI) and register row **D35** (frozen sphere mesh in the FK demag
 sphere tests).
@@ -36,7 +36,7 @@ sphere tests).
 pixi install                       # solve/sync the environment
 pixi run dolfinx-install-editable  # editable install of src/finmag
 pixi run dolfinx-native-build      # bem_arrays.so, sundials.so, fmm.so, treecode
-dev/bin/verify-dolfinx-m5          # 32 focused gates; expect 32/32
+dev/bin/verify-dolfinx-m5          # 33 focused gates; expect 33/33
 ```
 
 ```python
@@ -56,7 +56,7 @@ dolfinx-provenance-check` asserts it.
 
 ## 2. Supported API
 
-Everything in this section has an automated witness in the 32-gate verifier.
+Everything in this section has an automated witness in the 33-gate verifier.
 "Supported" means the surface works and is tested — it does not promise
 bit-identity with original `master` where a register row records a deviation.
 
@@ -391,7 +391,7 @@ Part of the full-parity target. Not available in SR1; not dropped.
 | Capability | Register |
 |---|---|
 | Thermal SLLG / LLB (and its `StochasticHeunIntegrator`) | C16, M16 |
-| Normal modes, eigensolvers, ringdown, FFT/PSD | C17 |
+| Movies (`.avi`, `.jpg`) of normal modes, which need ParaView | C17 |
 | Legacy NEB / path methods | C18 |
 | General MPI time stepping | C19 |
 | Nonlocal `LLG_STT` spin-accumulation model | **M5** |
@@ -412,7 +412,7 @@ Part of the full-parity target. Not available in SR1; not dropped.
 | Skyrmion initialiser family (`initialise_skyrmions` fails at call time on a 2D/3D coordinate gap) | C21 |
 | Compiled `Equation`/`terms` RHS backend | **M3**, **P1** |
 | Weak-Krylov-demag tolerance expectation, re-derived | **M11b** |
-| `finmag.util.helpers` as an importable module (still `import dolfin` at module scope); submodule spelling `from finmag.example.normal_modes import disk` | C02 |
+| `finmag.util.helpers` as an importable module (still `import dolfin` at module scope) | C02 |
 
 ## 6. Not now — dropped permanently
 
@@ -451,17 +451,15 @@ core DOLFINx Simulation port (deferred, see dev/dolfinx/porting_map.md).
 ```
 
 Same for `parallel=True`, `sllg`/`llg_stt` kernels,
-`run_normal_modes_computation`, `get_submesh`, `render_scene`, `plot_mesh`,
+`get_submesh`, `render_scene`, `plot_mesh`,
 region-restricted saves/probes, `demag_solver=` other than `'FK'` or `'FMM'`, overlapping macro-geometry
 tiles, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
-and the top-level `finmag.NormalModeSimulation` /
-`finmag.normal_mode_simulation` / `example.sphere_inside_airbox` /
-`example.normal_modes` attributes. `src/finmag/tests/test_deferred_surfaces.py`
+movies of normal modes, and the top-level `example.sphere_inside_airbox`
+attribute. `src/finmag/tests/test_deferred_surfaces.py`
 is the aggregate gate that keeps these curated.
 
-Two known holes in (a), both recorded: the *submodule* spelling
-`from finmag.example.normal_modes import disk` and importing
-`finmag.util.helpers` as a module still reach legacy `dolfin` directly (C02).
+One known hole in (a), recorded: importing `finmag.util.helpers` as a module
+still reaches legacy `dolfin` directly (C02).
 
 **(b) Strict `xfail`, for master tests carried but not ported, or for whole
 master files never ported at all.** Where a master test function had no
@@ -486,7 +484,7 @@ govern their own tests' outcome.
 
 **Its failure population (now zero) was the parity backlog, deliberately
 kept — it was never a CI verdict.** The verdict is
-`dev/bin/verify-dolfinx-m5`'s 32 focused gates. Run the sweep:
+`dev/bin/verify-dolfinx-m5`'s 33 focused gates. Run the sweep:
 
 ```bash
 dev/bin/inventory-dolfinx-suite      # or: pixi run dolfinx-src-suite-inventory
