@@ -36,7 +36,7 @@ reproduce on macOS).
 ```bash
 pixi install -e dolfinx                          # solve/sync the environment
 pixi run -e dolfinx dolfinx-install-editable     # editable install of src/finmag
-pixi run -e dolfinx dolfinx-native-build         # bem_arrays.so, sundials.so, treecode
+pixi run -e dolfinx dolfinx-native-build         # bem_arrays.so, sundials.so, fmm.so, treecode
 dev/bin/verify-dolfinx-m5                        # 33 focused gates; expect 33/33
 ```
 
@@ -117,6 +117,7 @@ readback** (a DOLFINx 0.10 absence, not a missing port).
 | `DMI`, `DMI_interfacial` | supported; `dmi_type='D2D'` raises by name (**D1**) |
 | `Zeeman`, `TimeZeeman`, `DiscreteTimeZeeman`, `OscillatingZeeman`, `TimeZeemanPython`, `DipolarField` | supported; `TimeZeemanPython` rejects a *vector-valued* `time_fun` by name (**D5**) |
 | `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default. `solver_type='LU'` (`demag_solver_type='LU'` in `sim_with`) solves the Poisson problems directly with a factorisation reused from setup: usually much faster per step and exact to round-off, but memory- and setup-heavy on solid meshes beyond ~100,000 nodes |
+| `Demag(solver='FMM')` | supported, cross-checked against the dense FK matrix; for large boundaries: time and memory grow linearly with boundary nodes. `tol` (default 1e-5) is the error allowed in the boundary potential; order, `theta` and `ncrit` are tuned to it at setup, or can be fixed. Threaded, one MPI rank only, no `macrogeometry`; add it with `sim.add(...)`, `sim_with(demag_solver=)` still takes only `'FK'` |
 | `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tile **pitch must be strictly larger than the mesh extent** (**D17**) |
 | `ThinFilmDemag` | supported |
 | `Demag2D`, `FixedEnergyDW`, GCR | **not available** (M7, M6, M2) |
@@ -180,6 +181,7 @@ Read tolerances as *what was actually checked*, not as a general accuracy claim.
 | DMI | oracle + analytic | includes unit-length invariance |
 | Zeeman family | oracle + analytic | `DiscreteTimeZeeman` energy tracks the current field (**D3** fixed) |
 | FK demag | **oracle** | plus the analytic uniformly-magnetised-sphere check |
+| FMM demag | analytic + cross-method | `fmm_bem_test.py`: dense FK matrix, closed-surface identity, uniformly magnetised sphere |
 | Treecode / MacroGeometry demag | analytic + cross-method | 3×-tiled 20 nm cube vs a directly-meshed 60×20×20 nm bar: 0.08% in `Hx`, 0.011% in `Hz` (legacy bounds 1%/2%) |
 | Spatially varying parameters, regions | oracle + regression | |
 | Local STT (Slonczewski, Zhang-Li) | oracle + analytic + cross-backend | each mode alone; **nonlocal `LLG_STT` is absent** (M5) |

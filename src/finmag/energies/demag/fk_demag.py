@@ -306,8 +306,8 @@ class FKDemag(object):
         """Build the boundary-element operator (base: dense FK or periodic BEM).
 
         Sets ``self._bem`` (a dense ``(n, n)`` matrix) and ``self._b2g_map``.
-        ``TreecodeBEM`` overrides this to build a fast-summation operator and
-        leaves ``self._bem`` as ``None``.
+        ``TreecodeBEM`` and ``FMMBEM`` override this to build a fast-summation
+        operator and leave ``self._bem`` as ``None``.
         """
         self._b2g_map = np.asarray(b2g, dtype=np.int64)
         if self.macrogeometry is not None:

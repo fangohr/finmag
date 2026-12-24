@@ -1,5 +1,6 @@
-// Fredkin-Koehler boundary operator by FMM, on fmmgen-generated operators.
+// Fredkin-Koehler boundary operator by the fast multipole method.
 //
+// The expansions are fmmgen-generated operators (generate_operators.py).
 // Sources are boundary triangles carrying dipole quadrature points, targets
 // are boundary nodes. A triangle is never split between cells, so every
 // (node, triangle) pair is handled either entirely by the expansions or
@@ -14,8 +15,8 @@
 #include <numeric>
 #include <vector>
 #include "operators.h"
-static_assert(FMMGEN_OUTPUTSIZE == 1, "generate with potential=True, field=False");
 
+// Lindholm integrals of one triangle, shared with the treecode (common.c).
 extern "C" void boundary_element(double *xp, double *x1, double *x2, double *x3,
                                  double *res, double *T);
 
@@ -160,7 +161,7 @@ struct Far {
   }
   void set_order(int o) {                // the near field does not depend on it
     order = o;
-    ms = FMMGEN_MULTIPOLESIZE[order]; ls = FMMGEN_LOCALSIZE[order];
+    ms = ls = (size_t)(order+1)*(order+1);
     M.resize(ms*S->cells.size()); L.resize(ls*T->cells.size());
   }
 
@@ -182,8 +183,8 @@ struct Far {
           const double *m = &mu[3*(size_t)S->perm[e]*nqs];
           for (int q = 0; q < nqs; q++) {
             const double *x = &xs[3*((size_t)e*nqs+q)];
-            S2Mc(C.c[0]-x[0], C.c[1]-x[1], C.c[2]-x[2],
-                 const_cast<double*>(m+3*q), &M[ms*i], order);
+            S2M(C.c[0]-x[0], C.c[1]-x[1], C.c[2]-x[2],
+                 m+3*q, &M[ms*i], order);
           }
         }
       }
@@ -194,7 +195,7 @@ struct Far {
           const Cell &P = sc[i];
           for (int j = 0; j < P.nchild; j++) {
             const Cell &C = sc[P.child[j]];
-            M2Mc(P.c[0]-C.c[0], P.c[1]-C.c[1], P.c[2]-C.c[2],
+            M2M(P.c[0]-C.c[0], P.c[1]-C.c[1], P.c[2]-C.c[2],
                  &M[ms*P.child[j]], &M[ms*i], order);
           }
         }
@@ -203,7 +204,7 @@ struct Far {
       for (size_t i = 0; i < tc.size(); i++)
         for (int64_t k = m2l_off[i]; k < m2l_off[i+1]; k++) {
           const Cell &B = sc[m2l[k].s];
-          M2Lc(tc[i].c[0]-B.c[0], tc[i].c[1]-B.c[1], tc[i].c[2]-B.c[2],
+          M2L(tc[i].c[0]-B.c[0], tc[i].c[1]-B.c[1], tc[i].c[2]-B.c[2],
                &M[ms*m2l[k].s], &L[ls*i], order);
         }
       for (size_t l = 0; l < T->levels.size(); l++) {
@@ -213,7 +214,7 @@ struct Far {
           const Cell &P = tc[i];
           for (int j = 0; j < P.nchild; j++) {
             const Cell &C = tc[P.child[j]];
-            L2Lc(C.c[0]-P.c[0], C.c[1]-P.c[1], C.c[2]-P.c[2],
+            L2L(C.c[0]-P.c[0], C.c[1]-P.c[1], C.c[2]-P.c[2],
                  &L[ls*i], &L[ls*P.child[j]], order);
           }
         }
@@ -225,15 +226,15 @@ struct Far {
         for (size_t q = (size_t)C.begin*nqt; q < (size_t)C.end*nqt; q++) {
           double *F = &out[q];
           *F = 0;
-          L2Pc(xt[3*q]-C.c[0], xt[3*q+1]-C.c[1], xt[3*q+2]-C.c[2], &L[ls*i], F, order);
+          L2P(xt[3*q]-C.c[0], xt[3*q+1]-C.c[1], xt[3*q+2]-C.c[2], &L[ls*i], F, order);
         }
       }
     }
   }
 };
 
-// ---------------------------------------------------------------- FK variant
-struct FK {
+// ---------------------------------------------------------------- boundary operator
+struct BoundaryOperator {
   Far f;
   int nn, nt;
   vector<int> tri;
@@ -242,10 +243,10 @@ struct FK {
   vector<double> val, diag, mu, out, shape, warea;
 };
 
-extern "C" void *fk_new(int nn, const double *x, int nt, const int *tri,
+extern "C" void *fmm_new(int nn, const double *x, int nt, const int *tri,
                         const double *diag, int nq, const double *bary,
                         const double *w, int order, double theta, int ncrit) {
-  FK *k = new FK;
+  BoundaryOperator *k = new BoundaryOperator;
   k->nn = nn; k->nt = nt;
   k->tri.assign(tri, tri+3*nt);
   k->diag.assign(diag, diag+nn);
@@ -313,8 +314,8 @@ extern "C" void *fk_new(int nn, const double *x, int nt, const int *tri,
   return k;
 }
 
-extern "C" void fk_apply(void *h, const double *u, double *phi) {
-  FK *k = (FK*)h;
+extern "C" void fmm_apply(void *h, const double *u, double *phi) {
+  BoundaryOperator *k = (BoundaryOperator*)h;
   const int nq = k->f.nqs;
   #pragma omp parallel for schedule(static)
   for (int t = 0; t < k->nt; t++)
@@ -327,7 +328,7 @@ extern "C" void fk_apply(void *h, const double *u, double *phi) {
       }
     }
   k->f.apply(k->mu.data(), k->out.data());
-  // fmmgen's P2P is -mu.R/R^3 with R = target - source, which is exactly the
+  // fmmgen's dipole potential is -mu.R/R^3, R = target - source, which is the
   // sign of the Lindholm double layer for outward normals.
   #pragma omp parallel for schedule(static)
   for (int i = 0; i < k->nn; i++) {
@@ -338,7 +339,7 @@ extern "C" void fk_apply(void *h, const double *u, double *phi) {
   }
 }
 // Exact (all-Lindholm) values at a few nodes: the reference for tuning.
-extern "C" void fk_exact(int ns, const int *nodes, const double *x, int nt, const int *tri,
+extern "C" void fmm_exact(int ns, const int *nodes, const double *x, int nt, const int *tri,
                          const double *diag, const double *u, double *phi) {
   #pragma omp parallel for schedule(dynamic, 1)
   for (int i = 0; i < ns; i++) {
@@ -351,28 +352,11 @@ extern "C" void fk_exact(int ns, const int *nodes, const double *x, int nt, cons
     phi[i] = s;
   }
 }
-extern "C" void fk_stats(void *h, int64_t *o) {
-  FK *k = (FK*)h;
-  o[0] = k->col.size(); o[1] = k->f.m2l.size(); o[2] = k->f.near.size();
-  o[3] = k->col.size()*12 + k->ptr.size()*8 + 8*(k->f.M.size()+k->f.L.size());
+extern "C" int fmm_max_order() { return FMM_MAX_ORDER; }
+extern "C" double fmm_bytes(void *h) {
+  BoundaryOperator *k = (BoundaryOperator*)h;
+  return k->col.size()*12.0 + k->ptr.size()*8.0 + 8.0*(k->f.M.size()+k->f.L.size());
 }
-extern "C" void fk_set_order(void *h, int o) { ((FK*)h)->f.set_order(o); }
-extern "C" void fk_free(void *h) { delete (FK*)h; }
+extern "C" void fmm_set_order(void *h, int o) { ((BoundaryOperator*)h)->f.set_order(o); }
+extern "C" void fmm_free(void *h) { delete (BoundaryOperator*)h; }
 
-// ---------------------------------------------------------------- raw checks
-extern "C" int max_order() { return FMMGEN_MAXORDER - 1; }
-extern "C" void p2p(const double *R, const double *mu, double *F) {
-  *F = 0;
-  P2P(R[0], R[1], R[2], const_cast<double*>(mu), F);
-}
-
-// Threaded dense matvec: a fair baseline for the existing dense BEM.
-extern "C" void dense_apply(int n, const double *B, const double *u, double *y) {
-  #pragma omp parallel for schedule(static)
-  for (int i = 0; i < n; i++) {
-    double s = 0; const double *b = B + (size_t)i*n;
-    #pragma omp simd reduction(+:s)
-    for (int j = 0; j < n; j++) s += b[j]*u[j];
-    y[i] = s;
-  }
-}

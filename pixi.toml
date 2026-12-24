@@ -201,7 +201,7 @@ dolfinx-src-native-bem-pytest = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=
 # legacy oracle comparisons (cube + barmini). WRITE_FINMAG_VERSION=0 keeps the
 # native `make` (triggered on demag setup) from rewriting the version file.
 # [Claude Opus 4.8]
-dolfinx-src-demag-pytest = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=1 python -m pytest -q src/finmag/energies/demag/fk_demag_test.py"
+dolfinx-src-demag-pytest = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=1 python -m pytest -q src/finmag/energies/demag/fk_demag_test.py src/finmag/energies/demag/fmm_bem_test.py"
 # Task 23: the treecode + periodic (MacroGeometry) demag port -- the native
 # `treecode_bem` Cython BEM kernels rebuilt for the DOLFINx env (no libdolfin),
 # the single-tile periodic BEM pinned bit-for-bit to the 11a golden dense FK
