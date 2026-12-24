@@ -112,7 +112,7 @@ ifneq ($(IS_DOLFINX_ENV),)
 # Task 23 adds the Cython treecode/PBC BEM module (treecode_bem.so): pure-C
 # kernels + NumPy-facing Cython, built by its own setup.py rule below (no
 # libdolfin, no Boost.Python, no PCH/object-tree participation). [Claude Opus 4.8]
-MODULES = bem_arrays.so sundials.so treecode_bem.so
+MODULES = bem_arrays.so sundials.so treecode_bem.so fmm.so
 else ifneq ($(findstring /.pixi/,$(PYTHON_PREFIX)),)
 MODULES = sundials.so llg.so llb.so
 else
@@ -185,6 +185,20 @@ $(MODULE_DIR)/treecode_bem.so: src/treecode_bem/treecode_bem_I.c  src/treecode_b
 	cd src/treecode_bem && CFLAGS=$(TREECODE_CFLAGS) $(PYTHON) setup.py build_ext --inplace --force --build-temp $(abspath $(OBJ_DIR))/treecode_bem
 	install src/treecode_bem/treecode_bem*.so ../src/finmag/native
 	cp src/treecode_bem/treecode_bem*.so $@
+
+# FMM boundary operator for demag: a plain C interface loaded with ctypes, so it
+# needs neither Python nor Boost. The operators_*.cpp files are generated,
+# already unrolled code (see src/fmm/generate_operators.py): -O2 is enough.
+FMM_OBJECTS = $(patsubst src/%.cpp,$(OBJ_DIR)/src/%.o,$(wildcard src/fmm/*.cpp)) $(OBJ_DIR)/src/fmm/lindholm.o
+FMM_CFLAGS = -O2 $(filter -m%,$(CFLAGS_OPT)) -fPIC -fopenmp -MMD -MP -Wall
+$(OBJ_DIR)/src/fmm/%.o: src/fmm/%.cpp Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) -std=gnu++14 $(FMM_CFLAGS) -c $< -o $@
+$(OBJ_DIR)/src/fmm/lindholm.o: src/treecode_bem/common.c Makefile
+	@mkdir -p $(dir $@)
+	$(CXX) -x c $(FMM_CFLAGS) -c $< -o $@
+$(MODULE_DIR)/fmm.so: $(FMM_OBJECTS)
+	$(CXX) $^ -shared -fopenmp -L$(PYTHON_PREFIX)/lib $(LDFLAGS_MODULE) -o $@
 
 #$(MODULE_DIR)/cvode_petsc.so: src/cvode/cvode_petsc.pxd  src/cvode/cvode_petsc.pyx src/cvode/llg.c src/cvode/llg.h src/cvode/llg_petsc.pyx
 #	cd src/cvode && $(PYTHON) setup.py build_ext --inplace

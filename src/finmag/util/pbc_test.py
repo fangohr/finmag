@@ -255,10 +255,47 @@ def test_shifting_the_state_shifts_the_dynamics(backend):
 
 # -- demag ------------------------------------------------------------------
 
+def test_fmm_demag_is_that_of_an_infinite_film_by_default():
+    sim = _simulation(m=(0, 0, 1), demag_solver="FMM", demag_solver_type="LU")
+    demag = sim.get_interaction("Demag")
+    assert (demag.macrogeometry.nx, demag.macrogeometry.ny) == (1001, 1001)
+    H = demag.compute_field().reshape((3, -1)) / 8e5
+    assert abs(H - np.array([[0.0], [0.0], [-1.0]])).max() < 1e-3
+    sim.set_m((1, 0, 0))
+    assert abs(demag.compute_field()).max() / 8e5 < 1e-3
+
+
+def test_fmm_demag_tiles_only_the_periodic_direction():
+    sim = _simulation("1d", m=(1, 0, 0), demag_solver="FMM", demag_solver_type="LU")
+    demag = sim.get_interaction("Demag")
+    assert (demag.macrogeometry.nx, demag.macrogeometry.ny) == (1001, 1)
+    assert abs(demag.compute_field()).max() / 8e5 < 1e-3
+
+
+def test_demag_energy_of_a_magnetisation_wave_in_an_infinite_film():
+    """m turns in the plane along x; only its x component has charges.
+
+    Their energy density is mu0 Ms^2 / 4 * (1 - (1 - exp(-k t)) / (k t)).
+    """
+    k, t = 2 * np.pi / 40.0, 6.0
+    analytic = (np.pi * 1e-7 * 8e5 ** 2 * (1 - (1 - np.exp(-k * t)) / (k * t))
+                * 40.0 * 10.0 * t * 1e-27)
+    errors = []
+    for n in (1, 2):
+        sim = _simulation(
+            m=lambda p: (np.cos(k * p[0]), np.sin(k * p[0]), 0),
+            mesh=_box((40, 10, t), (16 * n, 4 * n, 3 * n)),
+            demag_solver="FMM", demag_solver_type="LU")
+        errors.append(sim.compute_energy("Demag") / analytic - 1)
+    # measured: -7.1e-2, -1.8e-2, and -4.7e-3 for n = 4, so second order
+    assert abs(errors[1]) < 0.025
+    assert abs((4 * errors[1] - errors[0]) / 3) < 2e-3
+
+
 @pytest.mark.parametrize("solver", ["LU", "Krylov"])
 def test_shifting_the_state_shifts_the_demag_field(solver):
     """The periodic faces are not special for the demag either."""
-    options = dict(demag_solver="FK", nx=9, ny=9, demag_solver_type=solver)
+    options = dict(demag_solver="FMM", demag_solver_type=solver)
     if solver == "Krylov":
         options["demag_solver_params"] = {
             p: {"absolute_tolerance": 1e-12, "relative_tolerance": 1e-10}
@@ -266,15 +303,22 @@ def test_shifting_the_state_shifts_the_demag_field(solver):
     a, b = _simulation(m=_wavy, **options), _simulation(m=_shifted, **options)
     H, K = (s.get_interaction("Demag").compute_field() for s in (a, b))
     assert abs(H).max() > 0.1 * 8e5
-    assert abs(H - _undo_shift(b, K)).max() < 1e-3 * 8e5
+    assert abs(H - _undo_shift(b, K)).max() < 1e-5 * 8e5
 
 
 def test_demag_can_be_set_up_again():
-    sim = _simulation(demag_solver="FK", nx=3, ny=3, demag_solver_type="LU")
+    sim = _simulation(demag_solver="FMM", demag_solver_type="LU")
     demag = sim.get_interaction("Demag")
     before = demag.compute_field()
     demag.setup(sim.m_field, sim.Ms, 1e-9)
     assert np.allclose(demag.compute_field(), before, rtol=0, atol=1e-8 * 8e5)
+
+
+def test_dense_and_fmm_demag_agree():
+    options = dict(nx=3, ny=3, demag_solver_type="LU")
+    dense = _simulation(demag_solver="FK", **options).get_interaction("Demag")
+    fmm = _simulation(demag_solver="FMM", **options).get_interaction("Demag")
+    assert abs(dense.compute_field() - fmm.compute_field()).max() < 1e-4 * 8e5
 
 
 def test_dense_demag_needs_a_number_of_tiles():

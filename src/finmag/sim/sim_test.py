@@ -1146,6 +1146,16 @@ def test_sim_with_overlapping_macro_geometry_tiles_are_refused_by_name():
             sim_with(box, **tiles, **kw)
 
 
+def test_sim_with_fmm_macro_geometry_matches_dense():
+    box = _box(4, 5.0)
+    kw = dict(Ms=8.6e5, m_init=(1.0, 0.3, 0.5), unit_length=1e-9, nx=5, ny=3,
+              demag_solver_type="LU")
+    fk, fmm = (sim_with(box, demag_solver=solver, name="mg_" + solver, **kw)
+               .get_interaction("Demag").compute_field()
+               for solver in ("FK", "FMM"))
+    assert np.abs(fmm - fk).max() < 1e-5 * 8.6e5
+
+
 def test_sim_with_treecode_demag_is_still_deferred_by_name():
     """The Treecode factory selector is out of scope for SR1 P2.2 and stays
     deferred even now that the macro-geometry arguments are wired."""

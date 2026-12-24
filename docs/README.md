@@ -35,6 +35,8 @@ what you need.
    — the post-SR1 performance plan.
 5. [plans/2026-12-21-macos-arm64.md](plans/2026-12-21-macos-arm64.md)
    — the macOS (Apple Silicon) port, and fixes from it that must reach `main`.
+6. [plans/2026-12-24-touching-tiles-and-periodic-fmm.md](plans/2026-12-24-touching-tiles-and-periodic-fmm.md)
+   — why touching tiles fail, a tested kernel patch, and periodic demag with the FMM.
 
 ## Historical record
 

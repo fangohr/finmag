@@ -630,7 +630,7 @@ def test_pbc_touching_tiles_are_the_limit_of_a_small_gap(cells, size, origin):
     assert errors[1] < 0.1 * errors[0] and errors[1] < 5e-3, errors
 
 
-@pytest.mark.parametrize("solver", ["FK"])
+@pytest.mark.parametrize("solver", ["FK", "FMM"])
 def test_pbc_refuses_tiles_that_do_not_match(solver):
     mesh = _box(4, 4, 1, 20.0, 20.0, 4.0)
     m, Ms = _fields(mesh, (0, 0, 1), 8.6e5)

@@ -81,7 +81,7 @@ class TreecodeBEM(FKDemag):
         if seam_of(self.S3) is not None:
             raise NotImplementedError(
                 "Demag(solver='Treecode') is not available with periodic "
-                "boundaries (pbc); use 'FK'.")
+                "boundaries (pbc); use 'FMM' or 'FK'.")
         return False
 
     def _setup_bem(self, coords, cells, b2g):

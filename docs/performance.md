@@ -193,8 +193,8 @@ matrix from its own part of the boundary only. Use FK demag on one rank.
 - **The gradient assembly** (1.55 ms) is linear in `phi`, so the same
   precomputed-operator treatment applies as for the energy terms.
 - **The dense BEM matvec** (2.95 ms) is inherent to the dense Fredkin-Koehler
-  operator; `TreecodeBEM` already exists as the approximate alternative, so
-  this is a user choice rather than an optimisation.
+  operator; `Demag(solver='FMM')` and `TreecodeBEM` are the approximate
+  alternatives, so this is a user choice rather than an optimisation.
 
 ## Measured against legacy (2026-10-09)
 
