@@ -69,20 +69,11 @@ bit-identity with original `master` where a register row records a deviation.
 | `finmag.example.bar()`, `barmini()`, `nanowire()` | ported; meshes built with `dolfinx.mesh.create_box` |
 | `finmag.set_logging_level(level)` | dolfin-free (`finmag.util.logging_helpers`) |
 
-**Periodic boundaries** (`pbc=`):
-
-- Opposite faces of the mesh must have the same nodes and facets, as in a box
-  mesh; otherwise `ValueError`.
-- As in legacy, `sim.m`, `sim.dmdt`, `sim.alpha`, `sim.effective_field()` and
-  `compute_field()` have one entry for each distinct node: the far faces are left
-  out. Column `i` of `sim.m.reshape((3, -1))` is node `sim.pbc.nodes[i]` of the
-  mesh. The order is that of the mesh, not legacy's dof order. `sim.set_m` takes
-  such an array, or one for all nodes.
-- Saved files, `coords_and_values()` and `get_ordered_numpy_array_*()` cover the
-  whole mesh, with equal values on opposite faces.
-- The demag needs tiles that touch: `Demag(solver='FMM')` uses 1001 along each
-  periodic direction by default; the dense `'FK'` needs `nx`/`ny` and raises
-  `ValueError` without them; the treecode is refused by name.
+**Periodic boundaries** (`pbc=`): see
+[`periodic-boundaries.md`](periodic-boundaries.md), which also lists the changes
+from older versions. In short: opposite faces of the mesh must match; `sim.m` has
+one entry for each distinct node, so its columns are the nodes `sim.pbc.nodes`;
+and a demag needs tiles, which only the FMM chooses by itself.
 
 **Default integrator backend is native Sundials/CVODE** (D8), matching legacy.
 `integrator_backend="scipy"` is a fully supported explicit opt-in.
@@ -323,9 +314,12 @@ own header comment of "~30 min", which was never validated. `std_prob_3` has
 not been re-measured end to end since the fixes, so budget for long runs.
 
 Fixed so far: the coordinate permutation is cached, the zero K2 term is left
-out of uniaxial anisotropy, and FK demag no longer assembles a zero right-hand
-side. Not yet done: the port still assembles each field on every evaluation,
-where legacy's default `box-matrix-petsc` assembled the operator once.
+out of uniaxial anisotropy, the field of each energy is compiled once, and FK
+demag no longer assembles a zero right-hand side. Demag is most of the time of
+a typical run, and `solver_type='LU'` and `Demag(solver='FMM')` reduce it: see
+[the timings](performance.md#demag-solvers-compared-2026-12-24). Not yet done:
+the port still assembles each field on every evaluation, where legacy's default
+`box-matrix-petsc` assembled the operator once.
 [`plans/2026-07-28-post-sr1-performance.md`](plans/2026-07-28-post-sr1-performance.md)
 covers rebuilding that as an *internal* optimisation of `box-assemble`
 semantics — it does **not** resurrect the removed legacy method names (D32

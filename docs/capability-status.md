@@ -142,8 +142,10 @@ explicit opt-in.
    `sim_with` now wires `nx`/`ny`/`spacing_x`/`spacing_y` through to the
    already-ported dense-FK `MacroGeometry` path instead of rejecting them.
    What remains: the Treecode factory selector (`demag_solver='Treecode'`) is
-   still deferred by name at `sim_with`, and the touching/overlapping tiling
-   (`pitch <= extent` on an active axis) is refused by name as a deliberate
+   still deferred by name at `sim_with`. Overlapping tiles are refused by name.
+   Touching tiles work since 2026-12-24 if opposite faces of the mesh match
+   (proposed update of D17, awaiting the owner). Before that, touching and
+   overlapping tiles (`pitch <= extent` on an active axis) were refused as a deliberate
    divergence from the legacy default, recorded as D17 in
    `acceptance-register.md` (**approved 2026-07-23** as the SR1 contract and
    **ratified 2026-07-28 (owner, batch): DEFER past SR1** -- the refusal
