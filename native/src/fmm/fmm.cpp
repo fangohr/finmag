@@ -6,6 +6,10 @@
 // (node, triangle) pair is handled either entirely by the expansions or
 // entirely by a precomputed sparse matrix of exact Lindholm integrals, and no
 // near-field subtraction is needed.
+//
+// Copies of the sample (periodic demag) that are close to it interact cell by
+// cell in the same way, seen from shifted positions. The potential of all the
+// others is smooth in the sample, so they share one grid (Distant).
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -110,7 +114,7 @@ struct Tree {
   }
 };
 
-struct Pair { int t, s; };
+struct Pair { int t, s, copy; };
 
 static void group(vector<Pair> &L, vector<int64_t> &off, size_t nc) {
   off.assign(nc+1, 0);
@@ -128,23 +132,26 @@ struct Far {
   int order = 0, nqs = 0, nqt = 0;
   double theta = 0;
   vector<double> xs, xt;                 // quadrature points in tree order
+  vector<double> shift;                  // of each close copy, the sample itself included
   vector<Pair> m2l, near;
   vector<int64_t> m2l_off, near_off;
   vector<double> M, L;
   size_t ms = 0, ls = 0;
 
-  bool ok(const Cell &a, const Cell &b) const {
+  //! From the centre of a source cell of a copy to that of a target cell.
+  V3 apart(const Cell &a, const Cell &b, int copy) const {
     V3 d = sub(a.c, b.c);
-    return a.r + b.r < theta * norm(d);
+    for (int k = 0; k < 3; k++) d[k] -= shift[3*copy+k];
+    return d;
   }
-  void walk(int a, int b) {
+  void walk(int a, int b, int copy) {
     const Cell &A = T->cells[a], &B = S->cells[b];
-    if (ok(A, B)) { m2l.push_back({a, b}); return; }
-    if (!A.nchild && !B.nchild) { near.push_back({a, b}); return; }
+    if (A.r + B.r < theta * norm(apart(A, B, copy))) { m2l.push_back({a, b, copy}); return; }
+    if (!A.nchild && !B.nchild) { near.push_back({a, b, copy}); return; }
     if (!B.nchild || (A.nchild && A.r >= B.r)) {
-      for (int i = 0; i < A.nchild; i++) walk(A.child[i], b);
+      for (int i = 0; i < A.nchild; i++) walk(A.child[i], b, copy);
     } else {
-      for (int i = 0; i < B.nchild; i++) walk(a, B.child[i]);
+      for (int i = 0; i < B.nchild; i++) walk(a, B.child[i], copy);
     }
   }
   static void reorder(const Tree &t, int nq, const double *x, vector<double> &out) {
@@ -154,7 +161,7 @@ struct Far {
   }
   void finish(int order_, double theta_) {
     order = order_; theta = theta_;
-    walk(0, 0);
+    for (size_t copy = 0; copy < shift.size()/3; copy++) walk(0, 0, (int)copy);
     group(m2l, m2l_off, T->cells.size());
     group(near, near_off, T->cells.size());
     set_order(order);
@@ -204,8 +211,8 @@ struct Far {
       for (size_t i = 0; i < tc.size(); i++)
         for (int64_t k = m2l_off[i]; k < m2l_off[i+1]; k++) {
           const Cell &B = sc[m2l[k].s];
-          M2L(tc[i].c[0]-B.c[0], tc[i].c[1]-B.c[1], tc[i].c[2]-B.c[2],
-               &M[ms*m2l[k].s], &L[ls*i], order);
+          const V3 d = apart(tc[i], B, m2l[k].copy);
+          M2L(d[0], d[1], d[2], &M[ms*m2l[k].s], &L[ls*i], order);
         }
       for (size_t l = 0; l < T->levels.size(); l++) {
         #pragma omp for schedule(dynamic, 4)
@@ -233,9 +240,88 @@ struct Far {
   }
 };
 
+// ---------------------------------------------------------------- distant copies
+/* Dipoles become charges on a grid of P^3 Chebyshev points around the sample, by
+   the polynomial that interpolates 1/r between those points. A matrix, from
+   lattice.py, gives their potential in all distant copies at the same points,
+   and the same polynomial gives it at the nodes. */
+struct Distant {
+  static constexpr int P = 12, P3 = P*P*P;
+  double node[P], weight[P], centre[3], half[3];
+  vector<double> matrix, charge, potential;   // matrix: [target xyz][source xyz]
+
+  void evaluate(int axis, double x, double *value, double *slope) const {
+    const double t = (x - centre[axis]) / half[axis];
+    double after[P+1], dafter[P+1], before = 1, dbefore = 0;
+    after[P] = 1; dafter[P] = 0;
+    for (int i = P; i-- > 0;) {
+      after[i] = after[i+1] * (t - node[i]);
+      dafter[i] = dafter[i+1] * (t - node[i]) + after[i+1];
+    }
+    for (int i = 0; i < P; i++) {
+      value[i] = weight[i] * before * after[i+1];
+      slope[i] = weight[i] * (dbefore * after[i+1] + before * dafter[i+1]) / half[axis];
+      dbefore = dbefore * (t - node[i]) + before;
+      before *= t - node[i];
+    }
+  }
+  void set(const double *centre_, const double *half_, const double *matrix_) {
+    for (int i = 0; i < P; i++) { node[i] = std::cos(M_PI * (i + 0.5) / P); weight[i] = 1; }
+    for (int i = 0; i < P; i++) for (int j = 0; j < P; j++) if (i != j) weight[i] /= node[i] - node[j];
+    for (int d = 0; d < 3; d++) { centre[d] = centre_[d]; half[d] = half_[d]; }
+    matrix.assign(matrix_, matrix_ + (size_t)P3*P3);
+    charge.resize(P3); potential.resize(P3);
+  }
+  // Sources: dipoles mu at x, both n * 3. Sets the potential on the grid.
+  void solve(size_t n, const double *x, const double *mu) {
+    std::fill(charge.begin(), charge.end(), 0.0);
+    #pragma omp parallel
+    {
+      vector<double> mine(P3, 0.0);
+      double l[3][P], s[3][P];
+      #pragma omp for schedule(static) nowait
+      for (size_t i = 0; i < n; i++) {
+        const double *m = &mu[3*i];
+        for (int d = 0; d < 3; d++) evaluate(d, x[3*i+d], l[d], s[d]);
+        for (int u = 0; u < P; u++) for (int v = 0; v < P; v++) {
+          const double a = m[0]*s[0][u]*l[1][v] + m[1]*l[0][u]*s[1][v], b = m[2]*l[0][u]*l[1][v];
+          double *line = &mine[(u*P+v)*P];
+          #pragma omp simd
+          for (int w = 0; w < P; w++) line[w] += a*l[2][w] + b*s[2][w];
+        }
+      }
+      #pragma omp critical
+      for (int i = 0; i < P3; i++) charge[i] += mine[i];
+      #pragma omp barrier
+      #pragma omp for schedule(static)
+      for (int i = 0; i < P3; i++) {
+        const double *row = &matrix[(size_t)i*P3];
+        double sum = 0;
+        #pragma omp simd reduction(+:sum)
+        for (int j = 0; j < P3; j++) sum += row[j]*charge[j];
+        potential[i] = sum;
+      }
+    }
+  }
+  double at(const double *x) const {
+    double l[3][P], s[P], sum = 0;
+    for (int d = 0; d < 3; d++) evaluate(d, x[d], l[d], s);
+    for (int u = 0; u < P; u++) for (int v = 0; v < P; v++) {
+      const double *line = &potential[(u*P+v)*P];
+      double a = 0;
+      #pragma omp simd reduction(+:a)
+      for (int w = 0; w < P; w++) a += l[2][w]*line[w];
+      sum += l[0][u]*l[1][v]*a;
+    }
+    return sum;
+  }
+};
+
 // ---------------------------------------------------------------- boundary operator
 struct BoundaryOperator {
   Far f;
+  std::unique_ptr<Distant> distant;
+  vector<double> xq, xn;                  // for it: quadrature points in element order, and nodes
   int nn, nt;
   vector<int> tri;
   vector<int64_t> ptr;
@@ -245,7 +331,8 @@ struct BoundaryOperator {
 
 extern "C" void *fmm_new(int nn, const double *x, int nt, const int *tri,
                         const double *diag, int nq, const double *bary,
-                        const double *w, int order, double theta, int ncrit) {
+                        const double *w, int order, double theta, int ncrit,
+                        int ncopies, const double *shift) {
   BoundaryOperator *k = new BoundaryOperator;
   k->nn = nn; k->nt = nt;
   k->tri.assign(tri, tri+3*nt);
@@ -270,7 +357,9 @@ extern "C" void *fmm_new(int nn, const double *x, int nt, const int *tri,
   f.nqs = nq; f.nqt = 1;
   Far::reorder(*f.S, nq, q.data(), f.xs);
   Far::reorder(*f.T, 1, x, f.xt);
+  f.shift.assign(shift, shift+3*ncopies);
   f.finish(order, theta);
+  k->xq.swap(q); k->xn.assign(x, x+3*(size_t)nn);
 
   // exact near field, one CSR row per node
   vector<vector<std::pair<int,double>>> rows(nn);
@@ -279,7 +368,7 @@ extern "C" void *fmm_new(int nn, const double *x, int nt, const int *tri,
     vector<double> acc(nn, 0.0);
     vector<char> hit(nn, 0);
     vector<int> cols;
-    double T0[3] = {0, 0, 0}, be[3];
+    double be[3];
     #pragma omp for schedule(dynamic, 4)
     for (size_t c = 0; c < f.T->cells.size(); c++) {
       const Cell &C = f.T->cells[c];
@@ -288,9 +377,10 @@ extern "C" void *fmm_new(int nn, const double *x, int nt, const int *tri,
         cols.clear();
         for (int64_t p = f.near_off[c]; p < f.near_off[c+1]; p++) {
           const Cell &B = f.S->cells[f.near[p].s];
+          double *T = &f.shift[3*f.near[p].copy];
           for (int j = B.begin; j < B.end; j++) {
             int t = f.S->perm[j];
-            boundary_element(const_cast<double*>(&x[3*node]), &v[9*t], &v[9*t+3], &v[9*t+6], be, T0);
+            boundary_element(const_cast<double*>(&x[3*node]), &v[9*t], &v[9*t+3], &v[9*t+6], be, T);
             for (int a = 0; a < 3; a++) {
               int m = tri[3*t+a];
               if (!hit[m]) { hit[m] = 1; cols.push_back(m); }
@@ -328,6 +418,7 @@ extern "C" void fmm_apply(void *h, const double *u, double *phi) {
       }
     }
   k->f.apply(k->mu.data(), k->out.data());
+  if (k->distant) k->distant->solve(k->mu.size()/3, k->xq.data(), k->mu.data());
   // fmmgen's dipole potential is -mu.R/R^3, R = target - source, which is the
   // sign of the Lindholm double layer for outward normals.
   #pragma omp parallel for schedule(static)
@@ -335,27 +426,51 @@ extern "C" void fmm_apply(void *h, const double *u, double *phi) {
     int node = k->f.T->perm[i];
     double s = k->diag[node]*u[node] - k->out[i] / (4*M_PI);
     for (int64_t j = k->ptr[node]; j < k->ptr[node+1]; j++) s += k->val[j]*u[k->col[j]];
+    if (k->distant) s += k->distant->at(&k->xn[3*node]) / (4*M_PI);
     phi[node] = s;
   }
 }
 // Exact (all-Lindholm) values at a few nodes: the reference for tuning.
 extern "C" void fmm_exact(int ns, const int *nodes, const double *x, int nt, const int *tri,
-                         const double *diag, const double *u, double *phi) {
+                         const double *diag, const double *u, double *phi, int ncopies, const double *shift) {
   #pragma omp parallel for schedule(dynamic, 1)
   for (int i = 0; i < ns; i++) {
-    double be[3], T0[3] = {0, 0, 0}, s = diag[nodes[i]]*u[nodes[i]];
+    double be[3], s = diag[nodes[i]]*u[nodes[i]];
     double *X = const_cast<double*>(x);
-    for (int t = 0; t < nt; t++) {
-      boundary_element(X+3*nodes[i], X+3*tri[3*t], X+3*tri[3*t+1], X+3*tri[3*t+2], be, T0);
+    for (int c = 0; c < ncopies; c++) for (int t = 0; t < nt; t++) {
+      boundary_element(X+3*nodes[i], X+3*tri[3*t], X+3*tri[3*t+1], X+3*tri[3*t+2], be,
+                       const_cast<double*>(shift+3*c));
       for (int a = 0; a < 3; a++) s += be[a]*u[tri[3*t+a]];
     }
     phi[i] = s;
   }
 }
+// Distant copies: matrix has fmm_grid()^6 numbers.
+extern "C" int fmm_grid() { return Distant::P; }
+extern "C" void fmm_set_distant(void *h, const double *centre, const double *half, const double *matrix) {
+  BoundaryOperator *k = (BoundaryOperator*)h;
+  k->distant.reset(new Distant);
+  k->distant->set(centre, half, matrix);
+}
+// Sum over the shifts T of 1/|d - T| - 1/|T| at each d.
+extern "C" void fmm_lattice_sum(int nd, const double *d, int ns, const double *T, double *out) {
+  #pragma omp parallel for schedule(static)
+  for (int i = 0; i < nd; i++) {
+    double sum = 0;
+    #pragma omp simd reduction(+:sum)
+    for (int j = 0; j < ns; j++) {
+      const double x = T[3*j], y = T[3*j+1], z = T[3*j+2];
+      const double a = d[3*i]-x, b = d[3*i+1]-y, c = d[3*i+2]-z;
+      sum += 1/std::sqrt(a*a + b*b + c*c) - 1/std::sqrt(x*x + y*y + z*z);
+    }
+    out[i] = sum;
+  }
+}
 extern "C" int fmm_max_order() { return FMM_MAX_ORDER; }
 extern "C" double fmm_bytes(void *h) {
   BoundaryOperator *k = (BoundaryOperator*)h;
-  return k->col.size()*12.0 + k->ptr.size()*8.0 + 8.0*(k->f.M.size()+k->f.L.size());
+  return k->col.size()*12.0 + k->ptr.size()*8.0 + 8.0*(k->f.M.size()+k->f.L.size())
+       + 8.0*(k->xq.size() + (k->distant ? k->distant->matrix.size() : 0));
 }
 extern "C" void fmm_set_order(void *h, int o) { ((BoundaryOperator*)h)->f.set_order(o); }
 extern "C" void fmm_free(void *h) { delete (BoundaryOperator*)h; }

@@ -12,6 +12,7 @@ from finmag.energies.demag import MacroGeometry
 from finmag.energies.demag.fk_demag import FKDemag
 from finmag.energies.demag.fk_demag_boundary import (boundary_bem_arrays,
                                                      boundary_solid_angles)
+from finmag.energies.demag.fk_demag_pbc import build_periodic_bem
 from finmag.field import Field
 from finmag.native.bem_arrays import compute_bem_fk_from_arrays
 from finmag.util.meshes import sphere
@@ -163,9 +164,54 @@ def test_settings_in_use_are_logged_and_reproduce_the_run(given, caplog, monkeyp
     assert _error(again.compute_field(), demag.compute_field()) < 1e-12
 
 
+@pytest.mark.parametrize("nx, ny, gap", [
+    (3, 3, 0.0),    # all copies are close, and touch
+    (3, 1, 0.4),
+    (7, 5, 0.0),    # close and distant ones
+    (5, 3, 2.0),    # distant ones only
+])
+def test_copies_match_the_dense_periodic_matrix(boundary, nx, ny, gap):
+    x, triangles, diagonal, _ = boundary
+    dx, dy = np.ptp(x, axis=0)[:2] * (1 + gap)
+    copies = np.array(MacroGeometry(nx=nx, ny=ny, dx=dx, dy=dy).compute_Ts(None))
+    B = build_periodic_bem(x, triangles, diagonal, copies)
+    operator = _operator(boundary, order=12, theta=0.3, copies=copies)
+    for u in (x[:, 0], x[:, 2], np.random.default_rng(0).random(len(x))):
+        u = u - u.mean()
+        assert np.abs(operator(u) - B @ u).max() < 1e-7 * np.abs(u).max()
+
+
+def test_lattice_without_symmetry_matches_the_dense_periodic_matrix(boundary):
+    """The table of distant copies has a shortcut for symmetric lattices."""
+    x, triangles, diagonal, _ = boundary
+    copies = np.array([[0, 0, 0], [230, 40, 0], [-90, 310, 20], [10, 0, -400.0]])
+    B = build_periodic_bem(x, triangles, diagonal, copies)
+    u = x[:, 0] + 2 * x[:, 1] - x[:, 2]
+    values = _operator(boundary, order=12, theta=0.3, copies=copies)(u)
+    assert np.abs(values - B @ u).max() < 1e-7 * np.abs(u).max()
+
+
+def test_many_touching_tiles_approach_an_infinite_film():
+    """H = -M out of plane, and 0 in plane.
+
+    A square film of width W and thickness t is short of that at its centre by
+    2 sqrt(2) / pi * t / W out of plane, and half of it in plane.
+    """
+    mesh = _box((8, 8, 2), (20, 20, 5))
+    S3 = fem.functionspace(mesh, ("Lagrange", 1, (3,)))
+    Ms = Field(fem.functionspace(mesh, ("DG", 0)), 8.6e5)
+    m = Field(S3, (0.6, 0.0, 0.8))
+    for n in (101, 1001):
+        demag = Demag(solver="FMM", solver_type="LU",
+                      macrogeometry=MacroGeometry(nx=n, ny=n))
+        demag.setup(m, Ms, 1e-9)
+        H = demag.compute_field().reshape(3, -1).T / 8.6e5
+        short = 2 * np.sqrt(2) / np.pi * 5 / (20 * n)
+        expected = [-0.6 * short / 2, 0, -0.8 * (1 - short)]
+        assert np.abs(H - expected).max() < 0.02 * short
+
+
 def test_unsupported_requests_are_refused_by_name(boundary):
-    with pytest.raises(NotImplementedError, match="macrogeometry"):
-        Demag(solver="FMM", macrogeometry=MacroGeometry(nx=3))
     with pytest.raises(ValueError, match="order"):
         _operator(boundary, order=13)
     with pytest.raises(ValueError, match="theta"):
@@ -206,5 +252,3 @@ def test_sim_with_builds_an_fmm_simulation():
     for sim in (dense, fmm):
         sim.run_until(5e-12)
     assert np.abs(fmm.m - dense.m).max() < 1e-4
-    with pytest.raises(NotImplementedError, match="macrogeometry"):
-        simulation(demag_solver="FMM", nx=3, spacing_x=16.0)

@@ -67,10 +67,8 @@ BEM with non-finite entries, the phi_2 Krylov solve fails
 exactly -- which satisfies the assertion trivially while simultaneously giving
 the unphysical ``Nx = 1`` in plane.  The analytic-limit tests now use a
 non-coincident pitch (a 1e-6 relative gap), assert BEM finiteness and the
-row-sum identity as explicit preconditions, and assert monotonic approach; the
-touching configuration's expectation is retained as a strict ``xfail`` and its
-defect is pinned directly by
-``test_pbc_coincident_tile_spacing_produces_a_non_finite_bem``.
+row-sum identity as explicit preconditions, and assert monotonic approach; touching
+tiles have tests of their own since the kernel was fixed (D17).
 
 [Claude Opus 4.8] [Claude Sonnet 5]
 """
@@ -107,20 +105,9 @@ mu0 = 4.0 * pi * 1e-7
 # dolfin->dolfinx changes are annotated inline; master's tolerances are kept
 # verbatim, each with the measured DOLFINx value recorded beside it.
 #
-# Both master functions drive the *touching* MacroGeometry default
-# (dx = dy = None -> the tile pitch defaults to the mesh extent, so image
-# tiles share boundary nodes). That is exactly the coincident-node defect this
-# file already pins in
-# ``test_pbc_coincident_tile_spacing_produces_a_non_finite_bem`` (periodic BEM
-# row sums reach -2 instead of -1 -> a ~158%-wrong demag field). Under the
-# ported periodic demag master's tolerances therefore CANNOT pass -- measured
-# below -- so, mirroring the existing
-# ``test_pbc_out_of_plane_thin_film_analytic_limit_touching_tiles``
-# xfail(strict) precedent, each transcribed function keeps master's assertions
-# and tolerances byte-for-byte but is marked ``xfail(strict=True)`` so the
-# expectation stays visible, is not counted as a passing witness, and this file
-# fails loudly the day the coincident-node defect is fixed. This is a reported,
-# justified RED -- NOT a silent loosening. [Claude Opus 4.8]
+# Both master functions use the default MacroGeometry spacing, i.e. touching
+# tiles. They were xfails until the kernel compared coinciding nodes with a
+# tolerance (register D17).
 #
 # master imported Exchange, DMI (from finmag.energies) and Simulation,
 # MacroGeometry (from finmag) too; the two transcribed functions use only
@@ -172,45 +159,22 @@ def compute_field(mesh, nx=1, ny=1, m0=(1, 0, 0), pbc=None):
     return evaluate_at_point(field, (0, 0, 0)) / Ms
 
 
-# On osx-arm64 the touching-tile periodic BEM comes out finite and master's
-# tolerances in test_field_1d/test_field_2d are met, i.e. the P2.2a
-# coincident-node defect does not reproduce there (cause not yet understood;
-# not FMA in the C kernel, not a one-ulp coordinate difference -- both
-# checked on linux-64). The two xfails are therefore strict everywhere except
-# macOS, and the defect pin is skipped on macOS. Register D36. [Claude Opus 5.5]
-_PBC_DEFECT_STRICT = sys.platform != "darwin"
-
-
-@pytest.mark.xfail(strict=_PBC_DEFECT_STRICT, reason="master drives the touching MacroGeometry "
-                   "default (coincident boundary nodes); the ported periodic BEM "
-                   "row sums reach -2, so the demag field is ~158% wrong and "
-                   "master's 0.012/0.02 tolerances cannot pass. Measured max rel "
-                   "error 50.1 (m0=x) / 22.2 (m0=z). See "
-                   "test_pbc_coincident_tile_spacing_produces_a_non_finite_bem. "
-                   "SR1 P2.2a")
 def test_field_1d():
     m0 = (1, 0, 0)
     f1 = compute_field(mesh_1, nx=3, m0=m0)
     f2 = compute_field(mesh_3, nx=1, m0=m0)
     error = abs((f1 - f2) / f2)
     print(f1, f2, error)  # py2 print statement -> py3 print()
-    assert max(error) < 0.012  # master 0.012; measured ~50.1 (touching-tile defect)
+    assert max(error) < 0.012  # master 0.012
 
     m0 = (0, 0, 1)
     f1 = compute_field(mesh_1, nx=3, m0=m0)
     f2 = compute_field(mesh_3, nx=1, m0=m0)
     error = abs((f1 - f2) / f2)
     print(f1, f2, error)  # py2 print statement -> py3 print()
-    assert max(error) < 0.02  # master 0.02; measured ~22.2 (touching-tile defect)
+    assert max(error) < 0.02  # master 0.02
 
 
-@pytest.mark.xfail(strict=_PBC_DEFECT_STRICT, reason="master drives the touching MacroGeometry "
-                   "default (coincident boundary nodes); the ported periodic BEM "
-                   "row sums reach -2, so the demag field is grossly wrong and "
-                   "master's 0.01/0.004 tolerances cannot pass. Same coincident-"
-                   "node defect as test_field_1d. See "
-                   "test_pbc_coincident_tile_spacing_produces_a_non_finite_bem. "
-                   "SR1 P2.2a")
 @pytest.mark.slow
 def test_field_2d():
     m0 = (1, 0, 0)
@@ -218,14 +182,14 @@ def test_field_2d():
     f2 = compute_field(mesh_9, m0=m0)
     error = abs((f1 - f2) / f2)
     print(f1, f2, error)  # py2 print statement -> py3 print()
-    assert max(error) < 0.01  # master 0.01 (touching-tile defect: cannot pass)
+    assert max(error) < 0.01  # master 0.01
 
     m0 = (0, 0, 1)
     f1 = compute_field(mesh_1, nx=3, ny=3, m0=m0)
     f2 = compute_field(mesh_9, m0=m0)
     error = abs((f1 - f2) / f2)
     print(f1, f2, error)  # py2 print statement -> py3 print()
-    assert max(error) < 0.004  # master 0.004 (touching-tile defect: cannot pass)
+    assert max(error) < 0.004  # master 0.004
 
 
 # ==========================================================================
@@ -520,12 +484,8 @@ def _centred_box(n, half):
 
 # Mesh extent of ``_centred_box(10, 10.0)`` (spans [-10, 10] on each axis).
 _IMAGE_SUM_EXTENT = 20.0
-# Tile PITCH (centre-to-centre) for the image sum below.  As with the thin-film
-# tests, a pitch of exactly the mesh extent is the coincident-node defect (the
-# touching default): the periodic BEM row sums reach -2 instead of -1 for
-# nx >= 3, so the returned field is ~158% wrong.  A 1e-6 relative gap removes
-# the node coincidence and restores the correct converging sequence, which the
-# finiteness + row-sum precondition below then guards.  [Claude Opus 4.8]
+# Tile PITCH (centre-to-centre) for the image sum below: a small gap. Touching
+# tiles have tests of their own.
 _IMAGE_SUM_PITCH = _IMAGE_SUM_EXTENT * (1.0 + 1e-6)
 
 
@@ -565,8 +525,6 @@ def test_pbc_image_sum_converges_1d():
     P = _IMAGE_SUM_PITCH
     # Precondition (as in the thin-film test): the periodic BEM the conclusion
     # rests on is well posed at every image count -- finite, and row sums == -1.
-    # The touching default fails this (row sums reach -2), so a broken
-    # coincident-node config can no longer satisfy this test.
     for n in (1, 3, 5, 9):
         bem = BMatrixPBC(
             mesh, Ts=MacroGeometry(nx=n, ny=1, dx=P, dy=P).compute_Ts(mesh)).bm
@@ -583,10 +541,8 @@ def test_pbc_image_sum_converges_1d():
 
 _THIN_FILM_EXTENT = 40.0
 # Tile PITCH (centre-to-centre), not gap.  A pitch of exactly the mesh extent
-# makes neighbouring image tiles share boundary nodes, which the periodic BEM
-# assembly does not handle -- see
-# `test_pbc_coincident_tile_spacing_produces_a_non_finite_bem` below, which pins
-# that defect.  A 1e-6 relative gap removes the node coincidence while leaving
+# makes neighbouring image tiles share boundary nodes; that case has its own
+# test below.  A 1e-6 relative gap removes the node coincidence while leaving
 # the tiling physically indistinguishable from a continuous film, so the
 # analytic thin-film limit below is a genuine witness rather than an artefact of
 # a failed solve.  [Claude Opus 4.8]
@@ -612,7 +568,7 @@ def test_pbc_out_of_plane_thin_film_analytic_limit():
     # reporting the unphysical Nx = 1.000000 for in-plane m.  The witness was
     # therefore invalid.  It is replaced here by the non-coincident pitch plus
     # an explicit BEM-finiteness precondition and a monotonic-approach
-    # assertion; the touching configuration's defect is pinned separately
+    # assertion; the touching configuration's defect is covered separately
     # below.  [Claude Opus 4.8]
     Ms = 8.6e5
     mesh = _thin_film_mesh()
@@ -645,58 +601,49 @@ def test_pbc_in_plane_thin_film_demag_factor_tends_to_zero():
     assert Nx[2] < 1e-2, Nx
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a coincident-node defect does not reproduce on osx-arm64 (register D36)")
-def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
-    """Pin the coincident-node defect in the periodic BEM assembly (P2.2a).
-
-    With the *touching* MacroGeometry default (tile pitch == mesh extent, so
-    neighbouring image tiles share boundary nodes) `build_periodic_bem` returns
-    a matrix containing non-finite entries on a flat slab, and the BEM row-sum
-    identity (sum_j B_ij == -1) is violated even where the entries are finite
-    (row sums reach -2 on a cube, i.e. the solid angle is double counted).
-    Downstream this makes the phi_2 solve fail with KSP_DIVERGED_NANORINF and
-    silently return H = -M.
-
-    This is a RECORDED, NAMED latent defect, not accepted behaviour: the native
-    kernel has an explicit coincident branch (`solid_angle_single_reduced`,
-    native/src/treecode_bem/common.c:151-183) so the case was intended to be
-    supported.  Fixing it is a demag-algorithm change and is out of scope for
-    SR1 P2.2; `sim_with` refuses the configuration by name instead.  If this
-    test ever starts failing because the BEM became finite, the defect has been
-    fixed -- re-check the row sums and the xfail below.  [Claude Opus 4.8]
-    """
-    mesh = _thin_film_mesh()
-    mg = MacroGeometry(nx=3, ny=3)          # touching: dx = dy = mesh extent
-    Ts = mg.compute_Ts(mesh)
-    assert np.isclose(mg.dx, _THIN_FILM_EXTENT)
-    bem = BMatrixPBC(mesh, Ts=Ts).bm
-    assert not np.all(np.isfinite(bem))
-
-    # ... and on a mesh where it stays finite, the row-sum identity breaks.
-    cube = _centred_box(4, 10.0)
-    mg_c = MacroGeometry(nx=3, ny=1)        # touching: dx = 20 = cube extent
-    bem_c = BMatrixPBC(cube, Ts=mg_c.compute_Ts(cube)).bm
-    assert np.all(np.isfinite(bem_c))
-    assert np.abs(bem_c.sum(axis=1) + 1.0).max() > 0.5
+def _touching_box(cells, size, origin):
+    low = np.array(origin, float)
+    return dm.create_box(MPI.COMM_WORLD, [low, low + size], cells,
+                         cell_type=dm.CellType.tetrahedron)
 
 
-@pytest.mark.xfail(strict=True, reason="coincident-node defect in the periodic "
-                   "BEM assembly for touching tiles (pitch == mesh extent); "
-                   "see test_pbc_coincident_tile_spacing_produces_a_non_finite_"
-                   "bem. SR1 P2.2a")
-def test_pbc_out_of_plane_thin_film_analytic_limit_touching_tiles():
-    """The legacy-default (touching) tiling ought to reach the same limit.
+@pytest.mark.parametrize("cells, size, origin", [
+    ((4, 4, 4), (20.0, 20.0, 20.0), (-10.0, -10.0, -10.0)),
+    ((6, 6, 1), (40.0, 40.0, 2.0), (0.0, 0.0, 0.0)),
+    # Coordinates for which node + pitch does not round to the opposite node.
+    ((4, 4, 1), (7.3, 7.3, 0.7), (-0.4, 0.2, 0.1)),
+    ((3, 5, 2), (31.7, 12.9, 8.3), (17.1, -23.3, 4.7)),
+])
+def test_pbc_touching_tiles_are_the_limit_of_a_small_gap(cells, size, origin):
+    """Tiles that share boundary nodes: rows sum to -1, as for closed surfaces,
+    and the matrix is that of tiles with a vanishing gap."""
+    mesh = _touching_box(cells, size, origin)
 
-    This is the expectation the old `test_pbc_out_of_plane_thin_film_analytic_
-    limit` appeared to witness.  It is marked xfail(strict) so that the
-    expectation stays visible and is no longer counted as a passing witness,
-    and so that fixing the coincident-node defect makes this file fail loudly.
-    [Claude Opus 4.8]
-    """
+    def bem(gap):
+        lattice = MacroGeometry(nx=3, ny=3, dx=size[0] * (1 + gap),
+                                dy=size[1] * (1 + gap))
+        return BMatrixPBC(mesh, Ts=lattice.compute_Ts(mesh)).bm
+
+    touching = bem(0.0)
+    np.testing.assert_allclose(touching.sum(axis=1), -1.0, rtol=0, atol=1e-9)
+    errors = [np.abs(bem(gap) - touching).max() for gap in (1e-4, 1e-6)]
+    assert errors[1] < 0.1 * errors[0] and errors[1] < 5e-3, errors
+
+
+@pytest.mark.parametrize("solver", ["FK", "FMM"])
+def test_pbc_refuses_tiles_that_do_not_match(solver):
+    mesh = _box(4, 4, 1, 20.0, 20.0, 4.0)
+    m, Ms = _fields(mesh, (0, 0, 1), 8.6e5)
+    # Overlap, and copies that touch but are shifted by a third of a cell.
+    for lattice in (MacroGeometry(nx=3, dx=15.0),
+                    MacroGeometry(Ts=[[0, 0, 0], [20.0, 5.0 / 3, 0]])):
+        with pytest.raises(ValueError, match="do not match"):
+            Demag(solver=solver, macrogeometry=lattice).setup(m, Ms, unit_length=1e-9)
+
+
+def test_pbc_touching_thin_film_analytic_limit():
     Ms = 8.6e5
     mesh = _thin_film_mesh()
-    bem = BMatrixPBC(mesh, Ts=MacroGeometry(nx=3, ny=3).compute_Ts(mesh)).bm
-    assert np.all(np.isfinite(bem))
     Nz = -_pbc_field_avg(mesh, (0, 0, 1), Ms, nx=3, ny=3)[2] / Ms
     Nx = -_pbc_field_avg(mesh, (1, 0, 0), Ms, nx=3, ny=3)[0] / Ms
     assert abs(Nz - 1.0) < 2e-2
@@ -734,10 +681,6 @@ def test_simulation_add_treecode_demag_runs_end_to_end():
 
 
 def test_simulation_add_macrogeometry_demag_runs_end_to_end():
-    # Non-coincident tile spacing (dx=30 > the mesh's 20nm extent along x):
-    # the coincident-node case (dx == extent) is ill-conditioned (see
-    # transition-notes.org / the fk_demag_pbc module) and is deliberately
-    # avoided here. [Claude Sonnet 5]
     box = _box(4, 4, 2, 20.0, 20.0, 4.0)
     sim = Simulation(box, 8.6e5, unit_length=1e-9, name="macrogeometry_sim_add")
     sim.set_m((0.0, 0.0, 1.0))

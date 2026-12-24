@@ -100,11 +100,9 @@ other CI lanes.
   `TMPDIR=/tmp`. If you call `dev/bin/verify-dolfinx-m5` or an `mpiexec`
   task directly and `mpiexec` fails at startup, do the same:
   `TMPDIR=/tmp dev/bin/verify-dolfinx-m5`.
-- Two test-only differences from Linux are recorded owner decisions:
+- One test-only difference from Linux is a recorded owner decision:
   gmsh meshes the same geometry slightly differently on arm64, so the FK
-  demag sphere tests use a frozen Linux mesh (register **D35**), and the
-  touching-tile periodic-demag defect (P2.2a) does not reproduce on macOS
-  (register **D36**). All 33 gates pass on macOS; the core physical-time
+  demag sphere tests use a frozen Linux mesh (register **D35**). All 33 gates pass on macOS; the core physical-time
   smoke (`dolfinx-src-core-smoke`) reproduces the Linux `m_average`
   bit for bit on an Apple Silicon Mac; one earlier `macos-15` CI run
   differed from it in the last digit of one component.
