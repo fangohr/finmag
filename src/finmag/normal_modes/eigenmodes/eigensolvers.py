@@ -1,11 +1,10 @@
 from __future__ import division
 import numpy as np
-import dolfin as df
 import scipy.linalg
 import scipy.sparse.linalg
 import logging
 from time import perf_counter
-from finmag.util.helpers import format_time
+from finmag.util.format_helpers import format_time
 from .helpers import sort_eigensolutions, as_petsc_matrix, is_hermitian, compute_relative_error, as_dense_array
 
 logger = logging.getLogger("finmag")
@@ -14,19 +13,11 @@ _timer_start = None
 
 
 def _tic():
-    # DOLFIN 2019 dropped df.tic()/df.toc(); keep the solver logging stable
-    # across the legacy and pixi stacks with a tiny local fallback.
-    # [Codex GPT-5.4]
     global _timer_start
-    if hasattr(df, "tic"):
-        df.tic()
-    else:
-        _timer_start = perf_counter()
+    _timer_start = perf_counter()
 
 
 def _toc():
-    if hasattr(df, "toc"):
-        return df.toc()
     return perf_counter() - _timer_start
 
 
@@ -93,7 +84,7 @@ class AbstractEigensolver(object):
 
         """
         def eigenproblem_is_hermitian():
-            return is_hermitian(A) and (M == None or is_hermitian(M))
+            return is_hermitian(A) and (M is None or is_hermitian(M))
 
         if self.is_hermitian() and not eigenproblem_is_hermitian():
             raise ValueError("Eigenproblem matrices are non-Hermitian but solver "
@@ -373,13 +364,18 @@ class SLEPcEigensolver(AbstractEigensolver):
             E.setOperators(A, M)
         E.setProblemType(getattr(SLEPc.EPS.ProblemType, problem_type))
         E.setType(getattr(SLEPc.EPS.Type, method_type))
-        E.setWhichEigenpairs(getattr(SLEPc.EPS.Which, which))
         E.setDimensions(nev=num)
         E.setTolerances(tol, maxit)
-        if shift_invert == True:
-            st = E.getST()
-            st.setType(SLEPc.ST.Type.SINVERT)
-            st.setShift(0.0)
+        if shift_invert or which == 'SMALLEST_MAGNITUDE':
+            # The smallest eigenvalues are the largest ones of the inverse.
+            # Without inverting, the iteration hardly converges, and not at all
+            # if there are zero eigenvalues. The small shift keeps the matrix
+            # invertible in that case.
+            E.getST().setType(SLEPc.ST.Type.SINVERT)
+            E.setTarget(1e-9 * A.norm())
+            E.setWhichEigenpairs(SLEPc.EPS.Which.TARGET_MAGNITUDE)
+        else:
+            E.setWhichEigenpairs(getattr(SLEPc.EPS.Which, which))
         return E
 
     def _solve_eigenproblem(self, A, M=None, num=None, problem_type=None, method_type=None, which=None, tol=None, maxit=None, swap_matrices=None, shift_invert=None):
@@ -411,7 +407,7 @@ class SLEPcEigensolver(AbstractEigensolver):
                 problem_type = 'HEP' if M is None else 'GHEP'
 
         A_petsc = as_petsc_matrix(A)
-        M_petsc = None if (M == None) else as_petsc_matrix(M)
+        M_petsc = None if M is None else as_petsc_matrix(M)
         if swap_matrices:
             A_petsc, M_petsc = M_petsc, A_petsc
         size, _ = A_petsc.size
@@ -480,9 +476,7 @@ class SLEPcEigensolver(AbstractEigensolver):
                 ws.append(vr_arr + 1j * vi_arr)
         omegas = np.array(omegas)
         ws = np.array(ws)
-        logger.warning(
-            "TODO: Check that the eigensolutions returned by SLEPc are sorted.")
-        return omegas[:num], ws[:num]
+        return sort_eigensolutions(omegas[:num], ws[:num])
 
 
 # List of all available eigensolvers

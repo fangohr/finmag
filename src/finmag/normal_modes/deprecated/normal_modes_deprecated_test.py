@@ -20,8 +20,6 @@ logger = logging.getLogger("finmag")
 
 
 @pytest.mark.slow
-@pytest.mark.not_ported
-@pytest.mark.xfail(reason="not ported: normal modes / eigensolvers (register C17)", strict=True)
 def test_check_Kittel_mode_for_single_sphere(tmpdir, debug=False):
     """
     Compute the eigenmodes of a perfect sphere and check that the
@@ -134,8 +132,6 @@ def test_passing_scipy_eigsh_parameters(tmpdir):
 
 
 @pytest.mark.slow
-@pytest.mark.not_ported
-@pytest.mark.xfail(reason="not ported: normal modes / eigensolvers (register C17)", strict=True)
 def test_plot_spatially_resolved_normal_mode(tmpdir):
     os.chdir(str(tmpdir))
     d = 60
@@ -200,8 +196,6 @@ def test_plot_spatially_resolved_normal_mode(tmpdir):
 
 
 @pytest.mark.slow
-@pytest.mark.not_ported
-@pytest.mark.xfail(reason="not ported: normal modes / eigensolvers (register C17)", strict=True)
 def test_plot_spatially_resolved_normal_mode2(tmpdir):
     os.chdir(str(tmpdir))
     sim = example.normal_modes.disk(relaxed=True)
@@ -222,8 +216,6 @@ def test_plot_spatially_resolved_normal_mode2(tmpdir):
 
 
 @pytest.mark.slow
-@pytest.mark.not_ported
-@pytest.mark.xfail(reason="not ported: normal modes / eigensolvers (register C17)", strict=True)
 def test_plot_spatially_resolved_normal_mode_in_region(tmpdir):
     os.chdir(str(tmpdir))
     disk1 = Nanodisk(d=60, h=5, center=(-70, 0, 0), name="sphere1")
@@ -258,8 +250,6 @@ def test_plot_spatially_resolved_normal_mode_in_region(tmpdir):
     assert(os.path.exists('normal_mode_00_disk2.png'))
 
 
-@pytest.mark.not_ported
-@pytest.mark.xfail(reason="not ported: normal modes / eigensolvers (register C17)", strict=True)
 def test_is_hermitian():
     """
     Simple test to check if the helper function `is_hermitian` tests

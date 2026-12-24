@@ -4,10 +4,9 @@ import types
 import logging
 from time import perf_counter
 import numpy as np
-import dolfin as df
 from finmag.sim.sim import Simulation, sim_with
 from finmag.normal_modes.eigenmodes import eigensolvers
-from finmag.util import helpers
+from finmag.util.format_helpers import format_time
 from finmag.util.fft import \
     compute_power_spectral_density, find_peak_near_frequency, _plot_spectrum, \
     export_normal_mode_animation_from_ringdown
@@ -18,22 +17,32 @@ from finmag.normal_modes.deprecated.normal_modes_deprecated import \
 
 log = logging.getLogger(name="finmag")
 
+
+def pvd2avi(*args, **kwargs):
+    raise NotImplementedError(
+        "Movies of normal modes need ParaView, which is not ported to DOLFINx "
+        "yet. Export a .pvd file (or pass create_movies=False) and animate it in "
+        "ParaView instead.")
+
+
+def _in_filename(freq):
+    """
+    `freq` with a hyphen for the decimal point. DOLFINx drops what follows a
+    point in the name of a .pvd file, and then all frames of an animation
+    overwrite each other.
+    """
+    return '{:.3f}'.format(np.real(freq)).replace('.', '-')
+
+
 _timer_start = None
 
 
 def _tic():
-    # DOLFIN 2019 no longer exposes df.tic()/df.toc(); keep the old call sites
-    # intact by emulating that tiny timing API locally. [Codex GPT-5.4]
     global _timer_start
-    if hasattr(df, "tic"):
-        df.tic()
-    else:
-        _timer_start = perf_counter()
+    _timer_start = perf_counter()
 
 
 def _toc():
-    if hasattr(df, "toc"):
-        return df.toc()
     return perf_counter() - _timer_start
 
 
@@ -156,6 +165,11 @@ class NormalModeSimulation(Simulation):
                 self.m_snapshots_filename = outfilename
 
         if save_vtk_every:
+            vtk_filename = vtk_snapshots_filename or self.name + '_m.pvd'
+            if os.path.exists(vtk_filename) and not overwrite:
+                raise IOError(
+                    "Will not overwrite existing file '{}'. Use 'overwrite=True' "
+                    "if this is what you want.".format(vtk_filename))
             schedule_saving(
                 'save_vtk', save_vtk_every, vtk_snapshots_filename, '_m.pvd')
 
@@ -168,6 +182,8 @@ class NormalModeSimulation(Simulation):
             self.t_end_m = t_end
 
         self.run_until(t_end)
+        if save_vtk_every:
+            self.m_field.close_pvd()  # this writes the .pvd file
 
     def _compute_spectrum(self, use_averaged_m=False, mesh_region=None, **kwargs):
         try:
@@ -243,17 +259,9 @@ class NormalModeSimulation(Simulation):
         if mesh_region != None:
             # If a mesh region is specified, restrict computation of the
             # spectrum to the corresponding mesh vertices.
-            submesh = self.get_submesh(mesh_region)
-            try:
-                # This is the correct syntax now, see:
-                # http://fenicsproject.org/qa/185/entity-mapping-between-a-submesh-and-the-parent-mesh
-                parent_vertex_indices = submesh.data().array(
-                    'parent_vertex_indices', 0)
-            except (RuntimeError, AttributeError):
-                # Legacy syntax kept for older DOLFIN variants.
-                parent_vertex_indices = submesh.data().mesh_function(
-                    'parent_vertex_indices').array()
-            kwargs['restrict_to_vertices'] = parent_vertex_indices
+            # The rows of the .npy files are the nodes in dof order.
+            dofs = self.llg.S3.dofmap.list[self._cells_in_region(mesh_region)]
+            kwargs['restrict_to_vertices'] = np.unique(dofs)
 
         psd_freqs, psd_mx, psd_my, psd_mz = \
             compute_power_spectral_density(
@@ -454,8 +462,8 @@ class NormalModeSimulation(Simulation):
             if directory == '':
                 raise ValueError(
                     "Please specify at least one of the arguments 'outfilename' or 'directory'")
-            outfilename = 'normal_mode_{}__{:.3f}_GHz.pvd'.format(
-                peak_idx, peak_freq / 1e9)
+            outfilename = 'normal_mode_{}__{}_GHz.pvd'.format(
+                peak_idx, _in_filename(peak_freq / 1e9))
         outfilename = os.path.join(directory, outfilename)
 
         if t_step == None:
@@ -478,7 +486,7 @@ class NormalModeSimulation(Simulation):
                     self, frequency_unit=1e9, filename_mat_A=filename_mat_A, filename_mat_M=filename_mat_M,
                     check_hermitian=check_hermitian, differentiate_H_numerically=differentiate_H_numerically)
                 log.debug("Assembling the eigenproblem matrices took {}".format(
-                    helpers.format_time(_toc())))
+                    format_time(_toc())))
             else:
                 log.debug(
                     'Re-using previously computed eigenproblem matrices.')
@@ -490,33 +498,22 @@ class NormalModeSimulation(Simulation):
                     dtype=(float if use_real_matrix else complex))
                 self.use_real_matrix = use_real_matrix
                 log.debug("Assembling the eigenproblem matrix took {}".format(
-                    helpers.format_time(_toc())))
+                    format_time(_toc())))
             else:
                 log.debug('Re-using previously computed eigenproblem matrix.')
 
+    def _cells_in_region(self, region):
+        return self.region_markers.find(self.region_ids[region])
+
     def _extend_to_full_mesh(self, w):
         """
-        The argument `w` should be a vector representing a dolfin Function
-        on the mesh belonging to the simulation class. If we are using
-        periodic boundary conditions then `w` may have fewer elements than
-        there are mesh nodes (because some nodes will be identified). This
-        helper function extends `w` to a 'full' vector which has one element
-        for each mesh node.
+        Return `w`, which has one or more values for each distinct node, with
+        values for all nodes of the mesh. They differ only if the simulation
+        has periodic boundaries.
         """
-        # XXX TODO: This is a mess; we should accept a dolfin Function instead of a numpy array w
-        #           and extract its function space and dofmap from that directly. Or even better,
-        #           this should all be handled in the Field class.
-        n = len(self.llg.S1.dofmap().dofs())
-        dim = len(w.ravel()) // n
-        assert(len(w.ravel()) == dim * n)
-        w.shape = (-1, n)
-        # XXX TODO: The following line assumes that a function with vector shape m x n has the
-        #           same dofmap as one with shape 1 x n, which is probably not true in general.
-        #           But hopefully this will be solved with the Field class.
-        v2d = df.vertex_to_dof_map(self.llg.S1)
-
-        w_extended = w[:, v2d[range(self.mesh.num_vertices())]]
-        return w_extended.ravel()
+        if self.pbc is None:
+            return w.ravel()
+        return w.reshape(-1, len(self.pbc.nodes))[:, self.pbc.index].ravel()
 
     def compute_normal_modes(self, n_values=10, solver='scipy_sparse',
                              discard_negative_frequencies=True,
@@ -600,9 +597,11 @@ class NormalModeSimulation(Simulation):
         differentiate_H_numerically:
 
             If True (the default), compute the derivative of the effective
-            field numerically. If False, use a more efficient method. The
-            latter is much faster, but leads to numerical inaccuracies so
-            it is only recommended for testing large systems.
+            field numerically. If False, use the difference of the
+            fields for m+v and m-v, which is twice as fast and less
+            sensitive to rounding. This is only exact if no field is more
+            than quadratic in m, so not for cubic anisotropy or a uniaxial
+            anisotropy with K2.
 
         use_real_matrix:
 
@@ -670,8 +669,8 @@ class NormalModeSimulation(Simulation):
         eigenvecs = eigenvecs_extended
 
         # Sanity check: frequencies should occur in +/- pairs
-        pos_freqs = filter(lambda x: x >= 0, omega)
-        neg_freqs = filter(lambda x: x <= 0, omega)
+        pos_freqs = [x for x in omega if x.real >= 0]
+        neg_freqs = [x for x in omega if x.real <= 0]
         #kk = min(len(pos_freqs), len(neg_freqs))
         for (freq1, freq2) in zip(pos_freqs, neg_freqs):
             if not np.isclose(freq1.real, -freq2.real, rtol=1e-8):
@@ -686,7 +685,7 @@ class NormalModeSimulation(Simulation):
 
         if discard_negative_frequencies:
             pos_freq_indices = [
-                i for (i, freq) in enumerate(omega) if freq >= 0]
+                i for (i, freq) in enumerate(omega) if freq.real >= 0]
             omega = omega[pos_freq_indices]
             eigenvecs = eigenvecs[pos_freq_indices]
 
@@ -729,6 +728,9 @@ class NormalModeSimulation(Simulation):
         or whether to add glyphs etc. in the exported movie files.
 
         """
+        if create_movies:
+            pvd2avi()  # not ported: say so before doing any work
+
         # Make sure that `modes` is a list of integers
         if not hasattr(modes, '__len__'):
             modes = range(modes)
@@ -742,7 +744,8 @@ class NormalModeSimulation(Simulation):
                           "#{}. Index exceeds range of comptued modes.".format(k))
                 continue
 
-            mode_descr = 'normal_mode_{:02d}__{:.3f}_GHz'.format(k, freq)
+            mode_descr = 'normal_mode_{:02d}__{}_GHz'.format(
+                k, _in_filename(freq))
             vtk_filename = os.path.join(
                 directory, mode_descr, mode_descr + '.pvd')
 
@@ -764,7 +767,7 @@ class NormalModeSimulation(Simulation):
 
             if create_movies:
                 directory_movies = directory_movies or directory
-                helpers.pvd2avi(vtk_filename, os.path.join(
+                pvd2avi(vtk_filename, os.path.join(
                     directory_movies, mode_descr + '.avi'), **default_kwargs)
 
     def export_normal_mode_animation(self, k, filename=None, directory='', dm_only=False, num_cycles=1, num_snapshots_per_cycle=20, scaling=0.2, save_h5=False, **kwargs):
@@ -786,8 +789,8 @@ class NormalModeSimulation(Simulation):
             if directory == '':
                 raise ValueError(
                     "Please specify at least one of the arguments 'filename' or 'directory'")
-            filename = 'normal_mode_{}__{:.3f}_GHz.pvd'.format(
-                k, self.eigenfreqs[k])
+            filename = 'normal_mode_{}__{}_GHz.pvd'.format(
+                k, _in_filename(self.eigenfreqs[k]))
         filename = os.path.join(directory, filename)
 
         basename, suffix = os.path.splitext(filename)
@@ -822,7 +825,7 @@ class NormalModeSimulation(Simulation):
         # Convert image files to movie
         if suffix == '.avi':
             movie_filename = filename
-            helpers.pvd2avi(pvd_filename, outfile=movie_filename)
+            pvd2avi(pvd_filename, outfile=movie_filename)
 
         # Return the movie if it was created
         res = None
@@ -871,26 +874,11 @@ class NormalModeSimulation(Simulation):
                         "`sim.compute_normal_modes()` to do so.")
 
         m = self._extend_to_full_mesh(self.m)
-        if region == None:
-            submesh = self.mesh
-            w = self.eigenvecs[k]
-        else:
-            # Restrict m and the eigenvector array to the submesh
-            # TODO: This is messy and should be factored out into helper routines.
-            #
-            # XXX TODO: If we are using PBCs then we need to extend the vectors w1, w2
-            #           to 'full' vectors on the whole mesh (currently they are missing
-            #           the dofs that are identified).
-            submesh = self.get_submesh(region)
-            restr = helpers.restriction(self.mesh, submesh)
-            m = restr(m.reshape(3, -1)).ravel()
-            w1, w2 = self.eigenvecs[k].reshape(2, -1)
-            w1_restr = restr(w1)
-            w2_restr = restr(w2)
-            w = np.concatenate([w1_restr, w2_restr]).reshape(2, -1)
+        cells = None if region is None else self._cells_in_region(region)
 
         fig = plot_spatially_resolved_normal_mode(
-            submesh, m, w, slice_z=slice_z, components=components,
+            self.mesh, m, self.eigenvecs[k], slice_z=slice_z,
+            components=components, cells=cells,
             figure_title=figure_title, yshift_title=yshift_title,
             plot_powers=plot_powers, plot_phases=plot_phases,
             xticks=xticks, yticks=yticks,
