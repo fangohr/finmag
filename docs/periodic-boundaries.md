@@ -127,3 +127,7 @@ does step 2. A plain DOLFINx `assemble_vector` gives wrong values at the faces.
   tiles only.
 - [`skyrmion_on_corner.py`](../dev/dolfinx/pbc/skyrmion_on_corner.py): a skyrmion
   across the corner of a tile.
+- [`spin_waves.py`](../dev/dolfinx/pbc/spin_waves.py): spin-wave frequencies of an
+  infinite film against the theory of Kalinikos and Slavin
+  ([figure](../dev/dolfinx/pbc/spin_waves.png)). They agree within 0.2% for the
+  longest wave (250 nm) and 3.1% for the shortest (42 nm) on cells of 2.5 nm.
