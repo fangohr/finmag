@@ -15,6 +15,16 @@ jobs:
   test-linux-arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
+    env:
+      # GitHub's Azure machines can expose their network card (MANA) as an RDMA
+      # device, `mana_0`, that UCX finds but cannot use ("failed to create UD
+      # QP"). Open MPI then fails at the first communication, in every test
+      # that creates a mesh. One machine needs only shared memory and TCP, so
+      # select those. UCX_TLS alone is not enough: it does not restrict Open
+      # MPI's other RDMA path (OFI/libfabric); pml=ob1 excludes both.
+      OMPI_MCA_pml: ob1
+      OMPI_MCA_btl: self,sm,tcp
+      UCX_TLS: self,sm,tcp
 
     steps:
     - name: Checkout repository

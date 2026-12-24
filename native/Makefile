@@ -255,6 +255,10 @@ else ifeq ($(UNAME_M),aarch64)
 # Linux on 64-bit Arm (linux-aarch64): -mfpmath=sse is x86-only and GCC
 # rejects it there; GCC accepts -march=native on aarch64.
 CFLAGS_OPT ?= -O3 -funroll-loops -march=native
+# conda-forge's cxx-compiler 2.x ships no activation script on Linux either, so
+# nothing supplies -O2 to the treecode_bem setup.py build (see the Darwin branch
+# above); without this the treecode kernels are compiled at -O0.
+TREECODE_CFLAGS = -O2
 else
 CFLAGS_OPT ?= -O3 -funroll-loops -mfpmath=sse -march=native
 endif

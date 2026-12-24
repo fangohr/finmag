@@ -75,6 +75,7 @@ defect is pinned directly by
 [Claude Opus 4.8] [Claude Sonnet 5]
 """
 
+import platform
 import sys
 from math import pi
 
@@ -177,7 +178,16 @@ def compute_field(mesh, nx=1, ny=1, m0=(1, 0, 0), pbc=None):
 # not FMA in the C kernel, not a one-ulp coordinate difference -- both
 # checked on linux-64). The two xfails are therefore strict everywhere except
 # macOS, and the defect pin is skipped on macOS. Register D36. [Claude Opus 5.5]
-_PBC_DEFECT_STRICT = sys.platform != "darwin"
+#
+# On linux-aarch64 the two tests pass as well, but the defect IS present there,
+# in a different form: the touching film's BEM is finite with row sums off by
+# 2.5, and the touching cube's has 4 non-finite entries (linux-64: the other way
+# round). So the xfails are non-strict there too, but the defect pin still runs.
+# Not caused by FMA, optimisation level, mesh coordinates or triangle vertex
+# order (all checked on linux-aarch64). [Claude Opus 5.6]
+_PBC_DEFECT_AS_ON_LINUX_64 = (
+    sys.platform != "darwin" and platform.machine() != "aarch64")
+_PBC_DEFECT_STRICT = _PBC_DEFECT_AS_ON_LINUX_64
 
 
 @pytest.mark.xfail(strict=_PBC_DEFECT_STRICT, reason="master drives the touching MacroGeometry "
@@ -644,6 +654,16 @@ def test_pbc_in_plane_thin_film_demag_factor_tends_to_zero():
     assert Nx[2] < 1e-2, Nx
 
 
+def _bem_is_defective(bem):
+    """Non-finite entries, or a broken row-sum identity (sum_j B_ij == -1).
+
+    Which of the two the P2.2a defect produces for a given mesh depends on the
+    platform (register D36). [Claude Opus 5.6]
+    """
+    return bool(not np.all(np.isfinite(bem))
+                or np.abs(bem.sum(axis=1) + 1.0).max() > 0.5)
+
+
 @pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a coincident-node defect does not reproduce on osx-arm64 (register D36)")
 def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
     """Pin the coincident-node defect in the periodic BEM assembly (P2.2a).
@@ -669,14 +689,18 @@ def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
     Ts = mg.compute_Ts(mesh)
     assert np.isclose(mg.dx, _THIN_FILM_EXTENT)
     bem = BMatrixPBC(mesh, Ts=Ts).bm
-    assert not np.all(np.isfinite(bem))
+    assert _bem_is_defective(bem)
+    if _PBC_DEFECT_AS_ON_LINUX_64:
+        assert not np.all(np.isfinite(bem))
 
     # ... and on a mesh where it stays finite, the row-sum identity breaks.
     cube = _centred_box(4, 10.0)
     mg_c = MacroGeometry(nx=3, ny=1)        # touching: dx = 20 = cube extent
     bem_c = BMatrixPBC(cube, Ts=mg_c.compute_Ts(cube)).bm
-    assert np.all(np.isfinite(bem_c))
-    assert np.abs(bem_c.sum(axis=1) + 1.0).max() > 0.5
+    assert _bem_is_defective(bem_c)
+    if _PBC_DEFECT_AS_ON_LINUX_64:
+        assert np.all(np.isfinite(bem_c))
+        assert np.abs(bem_c.sum(axis=1) + 1.0).max() > 0.5
 
 
 @pytest.mark.xfail(strict=True, reason="coincident-node defect in the periodic "

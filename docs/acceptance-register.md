@@ -491,6 +491,8 @@ sibling filenames; that is history, not a live pointer.
 
 **Detail:** The two xfails are now `strict=(sys.platform != "darwin")` and the defect pin is skipped on macOS; linux-64 behaviour and strictness are unchanged. Cause not understood: a linux-64 build of the treecode C kernel with `-mfma` behaves like the plain build (6 non-finite entries), and nudging the touching-face coordinates by one ulp on linux-64 does not remove them either. `test_pbc_out_of_plane_thin_film_analytic_limit_touching_tiles` still xfails on macOS and keeps its strict marker
 
+**linux-aarch64 (2026-12-23):** `test_field_1d`/`test_field_2d` XPASS there too, so their xfails are non-strict on that platform as well. The defect itself is present, in a different form than on linux-64: the touching thin film's BEM is finite with row sums off by 2.5, and the touching cube's has 4 non-finite entries (linux-64: film non-finite, cube row sums reach -2). With a 1e-6 relative gap both are finite with correct row sums. The defect pin therefore runs on linux-aarch64 and asserts "non-finite or broken row sums"; its exact linux-64 assertions are unchanged. Ruled out on linux-aarch64: FMA (`-ffp-contract=off`), optimisation level, mesh coordinates, triangle vertex order. This suggests the macOS result may also be the defect in its finite form rather than its absence; not checked on macOS
+
 **Recommendation:** Platform-conditional markers now; finding the root cause (which may give a real P2.2a fix on Linux) is a separate later slice
 
 **Disposition:** owner decision 2026-12-22 (macOS port session): adopted as recommended; root-cause investigation deferred
