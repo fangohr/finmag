@@ -13,7 +13,9 @@ what you need.
 4. [INSTALL.md](INSTALL.md) — pixi install steps, quickstart.
 5. [periodic-boundaries.md](periodic-boundaries.md) — `pbc=` and tiles, and what
    changed from older versions.
-6. [performance.md](performance.md#demag-solvers-compared-2026-12-24) — which demag
+6. [normal-modes.md](normal-modes.md) — eigenmodes, ringdown, and which parts of a
+   sample resonate.
+7. [performance.md](performance.md#demag-solvers-compared-2026-12-24) — which demag
    solver to use.
 
 ## Contributing code

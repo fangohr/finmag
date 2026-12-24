@@ -319,11 +319,8 @@ The following families of the original finmag are not yet available under
 DOLFINx. None was dropped as unwanted — each remains part of the eventual
 full-parity target, deferred for a specific, recorded reason.
 
-**Normal-mode analysis** (eigensolvers, ringdown, FFT/power-spectral-density
-analysis) is a substantial, largely self-contained numerical subsystem
-with its own solver requirements; sequenced after the core serial
-simulator because nothing else in the supported workflow set depends on
-it.
+**Normal-mode analysis** was in this list until it was ported after SR1; see
+[normal-modes.md](normal-modes.md). Only movies, which need ParaView, are left.
 
 **Thermal dynamics** (stochastic LLG/LLB and the `StochasticHeunIntegrator`
 driver it needs) is a distinct numerical technique — stochastic time
