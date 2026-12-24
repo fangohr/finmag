@@ -1,183 +1,172 @@
-import dolfin as df
+"""Periodic boundaries for the fields of a simulation.
+
+DOLFINx has no ``constrained_domain``. Instead, every node on the far face of
+the mesh is paired with the matching node on the near face, and both are kept:
+
+- ``finmag.field.assemble_owned`` adds up what is assembled at paired nodes.
+  Each holds the integral over the elements on its own side, so the sum is what
+  a function space with a single node there would give. Copying the finished
+  field from one side to the other is not enough.
+- ``finmag.field.Field`` gives paired nodes the value of the near face.
+
+As in legacy finmag, ``sim.m``, ``sim.dmdt``, ``sim.alpha`` and effective fields
+hold one value for each distinct node, that is, without the far faces:
+``sim.m.reshape((3, -1))[:, i]`` belongs to node ``sim.pbc.nodes[i]`` of the
+mesh. Files, ``Field.coords_and_values`` and ``Field.get_ordered_numpy_array_*``
+cover all nodes of the mesh.
+"""
+
 import numpy as np
+from scipy.spatial import cKDTree
 
 
-class PeriodicBoundary1D(df.SubDomain):
+class PeriodicBoundary(object):
+    """Pairs the nodes on opposite faces of ``mesh`` along ``axes`` (0: x, 1: y).
 
+    The nodes and facets on opposite faces must match, as in a box mesh;
+    ``ValueError`` is raised otherwise. ``primary[i]`` is the node that node
+    ``i`` is identified with, which is ``i`` itself away from the far faces.
+    ``nodes`` are the distinct nodes, and ``index[i]`` is the position of node
+    ``i`` (or its partner) among them.
+    ``ids_pbc`` and ``ids`` are the far nodes and their partners, as indices
+    into a component-blocked vector field on all nodes of the mesh.
     """
-    Periodic Boundary condition in in x direction
-    """
 
-    def __init__(self, mesh):
-        super(PeriodicBoundary1D, self).__init__()
+    TOLERANCE = 1e-9  # relative to the extent of the mesh
 
+    def __init__(self, mesh, axes):
+        if mesh.comm.size > 1:
+            raise NotImplementedError(
+                "periodic boundary conditions (pbc) are not available on more "
+                "than one MPI rank")
         self.mesh = mesh
+        self.axes = tuple(axes)
+        self.dim = mesh.topology.dim
+        x = mesh.geometry.x
+        self.length = len(x)
+        self.extents = x.max(axis=0) - x.min(axis=0)
+        self.width, self.height = self.extents[:2]
 
-        self.find_mesh_info()
+        self.primary = np.arange(self.length)
+        for axis in self.axes:
+            self.primary = self._partners(x, axis)[self.primary]
 
-    def inside(self, x, on_boundary):
-        on_x = bool(df.near(x[0], self.xmin) and on_boundary)
-        return on_x
+        far = np.flatnonzero(self.primary != np.arange(self.length))
+        self.nodes, self.index = np.unique(self.primary, return_inverse=True)
+        offsets = self.length * np.arange(3)[:, None]
+        self.ids_pbc = (far + offsets).ravel()
+        self.ids = (self.primary[far] + offsets).ravel()
 
-    def map(self, x, y):
-        y[0] = x[0] - self.width
+    def _partners(self, x, axis):
+        """The partner on the near face of each node on the far face of ``axis``."""
+        name, extent = "xyz"[axis], self.extents[axis]
+        if not extent > 0.0:
+            raise ValueError(
+                "the mesh has no extent along {}, so it cannot be periodic "
+                "there".format(name))
+        tolerance = self.TOLERANCE * self.extents.max()
+        on_near, on_far = self._on_face(x, axis)
+        near, far = np.flatnonzero(on_near), np.flatnonzero(on_far)
+        across = [i for i in range(3) if i != axis]
+        distance, match = cKDTree(x[near][:, across]).query(x[far][:, across])
+        partners = np.arange(len(x))
+        partners[far] = near[match]
+        if (len(near) != len(far) or distance.max() > tolerance
+                or len(np.unique(match)) != len(far)
+                or not self._facets_match(on_near, on_far, partners)):
+            raise ValueError(
+                "periodic boundaries along {} need the same nodes and facets on "
+                "opposite faces of the mesh ({} and {} nodes "
+                "found)".format(name, len(near), len(far)))
+        return partners
 
-        if self.dim > 1:
-            y[1] = x[1]
-        if self.dim > 2:
-            y[2] = x[2]
+    def _on_face(self, x, axis):
+        """Masks of the nodes on the near and on the far face of ``axis``."""
+        tolerance = self.TOLERANCE * self.extents.max()
+        return (x[:, axis] - x[:, axis].min() < tolerance,
+                x[:, axis].max() - x[:, axis] < tolerance)
 
-    def find_mesh_info(self):
-        coords = self.mesh.coordinates()
-        self.length = len(coords)
-        max_v = coords.max(axis=0)
-        min_v = coords.min(axis=0)
+    def _exterior_facets(self):
+        """The nodes of each facet on the outside of the mesh."""
+        from dolfinx import mesh as dmesh
 
-        self.xmin = min_v[0]
-        self.xmax = max_v[0]
+        topology = self.mesh.topology
+        topology.create_connectivity(self.dim - 1, self.dim)
+        topology.create_connectivity(self.dim, self.dim - 1)
+        return dmesh.entities_to_geometry(
+            self.mesh, self.dim - 1, dmesh.exterior_facet_indices(topology))
 
-        self.width = self.xmax - self.xmin
+    def surface_nodes(self):
+        """The nodes on the outside of the mesh, not counting periodic faces."""
+        facets, x = self._exterior_facets(), self.mesh.geometry.x
+        periodic = np.zeros(len(facets), dtype=bool)
+        for axis in self.axes:
+            for face in self._on_face(x, axis):
+                periodic |= face[facets].all(axis=1)
+        return np.unique(facets[~periodic])
 
-        self.dim = self.mesh.topology().dim()
+    def _facets_match(self, on_near, on_far, partners):
+        if self.dim == 1:
+            return True
+        facets = self._exterior_facets()
 
+        def on(face, nodes):
+            chosen = facets[face[facets].all(axis=1)]
+            return {tuple(sorted(f)) for f in nodes[chosen]}
 
-class PeriodicBoundary2D(df.SubDomain):
+        return on(on_near, np.arange(self.length)) == on(on_far, partners)
 
-    """
-    Periodic Boundary condition in xy-plane.
-    """
+    def constrain(self, functionspace):
+        """Make every Field on this CG1 space, and what is assembled on it, periodic."""
+        from finmag.field import _owned_vertex_to_dof
 
-    def __init__(self, mesh):
-        super(PeriodicBoundary2D, self).__init__()
-
-        self.mesh = mesh
-
-        self.find_mesh_info()
-
-    def inside(self, x, on_boundary):
-        on_x = bool(
-            df.near(x[0], self.xmin) and x[1] < self.ymax and on_boundary)
-        on_y = bool(
-            df.near(x[1], self.ymin) and x[0] < self.xmax and on_boundary)
-        return on_x or on_y
-
-    def map(self, x, y):
-        y[0] = x[0] - self.width
-        y[1] = x[1] - self.height
-
-        if self.dim == 3:
-            y[2] = x[2]
-
-        if df.near(x[0], self.xmax) and x[1] < self.ymax:
-            y[1] = x[1]
-
-        if df.near(x[1], self.ymax) and x[0] < self.xmax:
-            y[0] = x[0]
-
-    def find_mesh_info(self):
-        coords = self.mesh.coordinates()
-        self.length = len(coords)
-        max_v = coords.max(axis=0)
-        min_v = coords.min(axis=0)
-
-        self.xmin = min_v[0]
-        self.xmax = max_v[0]
-        self.ymin = min_v[1]
-        self.ymax = max_v[1]
-
-        self.width = self.xmax - self.xmin
-        self.height = self.ymax - self.ymin
-
-        self.dim = self.mesh.topology().dim()
-
-        # Collect all vertices that lie on one of the periodic
-        # boundaries of the mesh.
-        px_mins = []
-        px_maxs = []
-        py_mins = []
-        py_maxs = []
-        mesh = self.mesh
-        for vertex in df.vertices(mesh):
-            if vertex.point().x() == self.xmin:
-                px_mins.append(df.Vertex(mesh, vertex.index()))
-            elif vertex.point().x() == self.xmax:
-                px_maxs.append(df.Vertex(mesh, vertex.index()))
-
-            if vertex.point().y() == self.ymin:
-                py_mins.append(df.Vertex(mesh, vertex.index()))
-            elif vertex.point().y() == self.ymax:
-                py_maxs.append(df.Vertex(mesh, vertex.index()))
-
-        # Collect the indices of vertices on the 'min' boundary
-        # and find all vertices on the 'max' boundary which match
-        # one of those 'min' vertices.
-        indics = []
-        indics_pbc = []
-
-        for v1 in px_mins:
-            indics.append(v1.index())
-            for v2 in px_maxs:
-                if v1.point().y() == v2.point().y() and v1.point().z() == v2.point().z():
-                    indics_pbc.append(v2.index())
-                    px_maxs.remove(v2)
-
-        for v1 in py_mins:
-            indics.append(v1.index())
-            for v2 in py_maxs:
-                if v1.point().x() == v2.point().x() and v1.point().z() == v2.point().z():
-                    indics_pbc.append(v2.index())
-                    py_maxs.remove(v2)
-        """
-        print self.xmin,self.xmax,self.ymin,self.ymax,self.height,self.width
-        print '='*100
-        print indics,indics_pbc
-        """
-        ids = np.array(indics, dtype=np.int32)
-        ids_pbc = np.array(indics_pbc, dtype=np.int32)
-
-        #assert len(indics) == len(indics_pbc)
-
-        self.ids = np.array(
-            [ids[:], ids[:] + self.length, ids[:] + self.length * 2], dtype=np.int32)
-        self.ids_pbc = np.array(
-            [ids_pbc[:], ids_pbc[:] + self.length, ids_pbc[:] + self.length * 2], dtype=np.int32)
-
-        self.ids.shape = (-1,)
-        self.ids_pbc.shape = (-1,)
-
-    def modify_m(self, m):
-        """
-        This method might be not necessary ...
-        """
-        for i in range(len(self.ids_pbc)):
-            j = self.ids_pbc[i]
-            k = self.ids[i]
-            m[j] = m[k]
+        functionspace._finmag_seam = Seam(self, _owned_vertex_to_dof(functionspace))
+        return functionspace
 
     def modify_field(self, v):
-        """
-        modifiy the corresponding fields, magnetisation m or the volumes of nodes.
-        """
-        for i in range(len(self.ids_pbc)):
-            v[self.ids_pbc[i]] = v[self.ids[i]]
+        """Copy the near faces of a component-blocked vector field to the far ones."""
+        v[self.ids_pbc] = v[self.ids]
+
+    modify_m = modify_field
 
 
-if __name__ == "__main__":
-    mesh = df.BoxMesh(df.Point(0, 0, 0), df.Point(10, 5, 1), 10, 5, 1)
-    #mesh = df.UnitSquareMesh(2, 2)
-    V = df.FunctionSpace(mesh, "Lagrange", 1)
-    #V3 = df.VectorFunctionSpace(mesh, "Lagrange", 1)
-    u1 = df.TrialFunction(V)
-    v1 = df.TestFunction(V)
-    K = df.assemble(df.inner(df.grad(u1), df.grad(v1)) * df.dx)
-    L = df.assemble(v1 * df.dx)
-    print('before:', K.array())
-    #print 'length:', len(K.array())
+class PeriodicBoundary1D(PeriodicBoundary):
+    """Periodic along x."""
 
-    pbc = PeriodicBoundary2D(mesh)
-    V = df.FunctionSpace(mesh, "Lagrange", 1, constrained_domain=pbc)
-    u1 = df.TrialFunction(V)
-    v1 = df.TestFunction(V)
-    K = df.assemble(df.inner(df.grad(u1), df.grad(v1)) * df.dx)
-    print('after', K.array())
-    #print 'length:', len(K.array())
+    def __init__(self, mesh):
+        super(PeriodicBoundary1D, self).__init__(mesh, (0,))
+
+
+class PeriodicBoundary2D(PeriodicBoundary):
+    """Periodic along x and y."""
+
+    def __init__(self, mesh):
+        super(PeriodicBoundary2D, self).__init__(mesh, (0, 1))
+
+
+class Seam(object):
+    """The paired nodes of a function space, in the order of its dofs."""
+
+    def __init__(self, boundary, vertex_to_dof):
+        self.boundary = boundary
+        self._vertex_to_dof = vertex_to_dof
+        far = np.flatnonzero(boundary.primary != np.arange(boundary.length))
+        self.far = vertex_to_dof[far]
+        self.near = vertex_to_dof[boundary.primary[far]]
+
+    def dofs_on_surface(self):
+        return self._vertex_to_dof[self.boundary.surface_nodes()]
+
+    def copy(self, values):
+        """Give the far nodes the values of their partners, in place."""
+        values[self.far] = values[self.near]
+
+    def add(self, values):
+        """Give paired nodes the sum of their values, in place."""
+        np.add.at(values, self.near, values[self.far])
+        self.copy(values)
+
+
+def seam_of(functionspace):
+    """The Seam of a periodic function space, or None."""
+    return getattr(functionspace, "_finmag_seam", None)

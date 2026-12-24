@@ -42,6 +42,8 @@ import logging
 
 import numpy as np
 
+from finmag.util.pbc2d import seam_of
+
 from .fk_demag import FKDemag
 from .fk_demag_boundary import (boundary_solid_angles,
                                boundary_triangle_normals)
@@ -74,6 +76,13 @@ class TreecodeBEM(FKDemag):
             logger.warning(
                 "TreecodeBEM ignores 'macrogeometry'; use the dense-BEM "
                 "Demag(macrogeometry=...) for periodic demag.")
+
+    def _match_periodic_boundary(self):
+        if seam_of(self.S3) is not None:
+            raise NotImplementedError(
+                "Demag(solver='Treecode') is not available with periodic "
+                "boundaries (pbc); use 'FK'.")
+        return False
 
     def _setup_bem(self, coords, cells, b2g):
         """Build the treecode fast-summation operator instead of a dense BEM."""

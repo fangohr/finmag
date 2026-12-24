@@ -191,8 +191,8 @@ def _make_sim(**kwargs):
 #   the port took master's path:
 #     test_sim_sllg, test_sim_sllg_time  -- SLLG stochastic kernel is deferred
 #         by name (kernel='sllg' raises NotImplementedError).
-#     test_pbc2d_m_init                  -- periodic boundaries deferred (pbc
-#         raises NotImplementedError); master itself skipif(dolfin<1.2.0).
+#     test_pbc2d_m_init                  -- covered in util/pbc_test.py; master
+#         itself skipif(dolfin<1.2.0).
 #     test_mark_regions                  -- region-restricted field->vtk export
 #         deferred; master itself xfail on dolfin>=1.5.
 #     test_length_scales                 -- Simulation.length_scales() not ported.
@@ -527,13 +527,10 @@ alpha = 0.1  # module-level, as in master test_sim_ode.py
 
 def test_sim_ode(do_plot=False):
     # <- src/finmag/tests/test_sim_ode.py (macrospin tanh analytic oracle).
-    # master built Sim(mesh, 8.6e5, unit_length=1e-9, pbc='2d'); pbc is DEFERRED
-    # by name in the port (raises NotImplementedError) and is PHYSICALLY
-    # IRRELEVANT for this single-cell macrospin, so it is dropped here. The
-    # deterministic-dynamics oracle -- the actual point of the test -- is
-    # restored VERBATIM at master's 1e-9 tolerance.
+    # The deterministic-dynamics oracle is restored VERBATIM at master's 1e-9
+    # tolerance, with master's pbc='2d'.
     mesh_ = _boxmesh((0, 0, 0), (2, 2, 2), 1, 1, 1)
-    sim = Simulation(mesh_, 8.6e5, unit_length=1e-9)  # master: pbc='2d' (dropped)
+    sim = Simulation(mesh_, 8.6e5, unit_length=1e-9, pbc='2d')
     sim.alpha = alpha
     sim.set_m((1, 0, 0))
 
@@ -1172,11 +1169,6 @@ def test_sim_with_dmi_builds_ported_interaction():
 # --------------------------------------------------------------------------
 # explicit by-name deferrals
 # --------------------------------------------------------------------------
-
-def test_pbc_is_deferred():
-    with pytest.raises(NotImplementedError, match="[Pp]eriodic|pbc"):
-        Simulation(_box(), 8.6e5, unit_length=1e-9, pbc="2d")
-
 
 def test_parallel_flag_is_deferred():
     with pytest.raises(NotImplementedError, match="parallel|multi-rank"):
