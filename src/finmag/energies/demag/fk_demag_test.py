@@ -65,6 +65,7 @@ import dolfinx.mesh as dm
 from finmag.field import Field, associated_scalar_space, evaluate_at_point
 from finmag.energies import Demag
 from finmag.energies.demag import Demag2D, MacroGeometry
+from finmag.energies.demag.treecode_bem import TreecodeBEM
 from finmag.energies.demag.fk_demag import FKDemag
 from finmag.energies.demag.fk_demag_boundary import boundary_bem_arrays
 from finmag.native.bem_arrays import compute_bem_fk_from_arrays
@@ -589,12 +590,62 @@ def test_demag2d_still_deferred_macrogeometry_ported():
     assert len(mg.compute_Ts(None)) == 3
 
 
-def test_lu_solver_type_raises_by_name():
-    with pytest.raises(NotImplementedError, match="LU"):
-        FKDemag(solver_type="LU")
+def _lu_problem():
+    """Cube with a non-uniform m and Ms, so div(M) has a volume part too."""
+    mesh = box(0, 0, 0, 10, 10, 10, maxh=3.0, save_result=False)
+    m = Field(fem.functionspace(mesh, ("Lagrange", 1, (3,))),
+              lambda x: np.array([5 - x[1], x[0] - 5, 0 * x[0] + 3]),
+              normalised=True)
+    Ms = Field(fem.functionspace(mesh, ("DG", 0)),
+               lambda x: 8e5 * (1 + 0.3 * (x[0] > 5)))
+    return m, Ms
 
 
-def test_finmagrc_solver_type_option_raises_by_name(tmp_path, monkeypatch):
+def _relative_difference(a, b):
+    return np.linalg.norm(a - b) / np.linalg.norm(b)
+
+
+@pytest.mark.parametrize("cls", [FKDemag, TreecodeBEM])
+def test_lu_matches_tightly_converged_krylov(cls, monkeypatch):
+    m, Ms = _lu_problem()
+    tight = {"relative_tolerance": 1e-13, "absolute_tolerance": 1e-50}
+    krylov = FKDemag(parameters={"phi_1": tight, "phi_2": tight})
+    if cls is FKDemag:
+        lu = FKDemag(solver_type="LU")
+    else:
+        # TreecodeBEM has no solver_type argument; it reads .finmagrc.
+        monkeypatch.setattr("finmag.energies.demag.fk_demag.get_config_option",
+                            lambda *args: "LU")
+        lu = TreecodeBEM(mac=0)
+    for demag in (krylov, lu):
+        demag.setup(m, Ms, unit_length=1e-9)
+
+    assert _relative_difference(lu.compute_field(), krylov.compute_field()) < 1e-9
+    assert abs(lu.compute_energy() / krylov.compute_energy() - 1) < 1e-9
+    assert _relative_difference(lu.compute_potential().x.array,
+                                krylov.compute_potential().x.array) < 1e-9
+
+
+def test_lu_field_is_linear_in_m_and_stateless():
+    """Only an exact solve is linear in m to round-off; scaling the interleaved
+    solve by 1e3 would also expose anything carried over between calls."""
+    m, Ms = _lu_problem()
+    demag = FKDemag(solver_type="LU")
+    demag.setup(m, Ms, unit_length=1e-9)
+    original = m.f.x.array.copy()
+    first = demag.compute_field()
+    m.f.x.array[:] = 1e3 * original
+    assert _relative_difference(demag.compute_field(), 1e3 * first) < 1e-11
+    m.f.x.array[:] = original
+    assert _relative_difference(demag.compute_field(), first) < 1e-11
+
+
+def test_unknown_solver_type_raises_by_name():
+    with pytest.raises(NotImplementedError, match="QR"):
+        FKDemag(solver_type="QR")
+
+
+def test_finmagrc_solver_type_option_is_honoured(tmp_path, monkeypatch):
     """Finding 4 (Task 11b review round 1): legacy ``FKDemag`` read
     ``demag/solver_type`` from ``.finmagrc`` when the kwarg was not given; the
     port had silently dropped that read, so a user config requesting e.g.
@@ -606,18 +657,22 @@ def test_finmagrc_solver_type_option_raises_by_name(tmp_path, monkeypatch):
     from finmag.util import configuration as config_module
 
     finmagrc = tmp_path / "finmagrc"
-    finmagrc.write_text("[demag]\nsolver_type = LU\n")
+    finmagrc.write_text("[demag]\nsolver_type = QR\n")
     monkeypatch.setattr(config_module, "CONFIGURATION_FILES", [str(finmagrc)])
 
-    with pytest.raises(NotImplementedError, match="LU"):
+    with pytest.raises(NotImplementedError, match="QR"):
         FKDemag()
 
     # An explicit kwarg still overrides the config file.
     FKDemag(solver_type="Krylov")
 
+    finmagrc.write_text("[demag]\nsolver_type = LU\n")
+    assert FKDemag()._direct
+    assert not FKDemag(solver_type="Krylov")._direct
+
     # No [demag] section (or none at all) falls back to the Krylov default.
     finmagrc.write_text("[other]\nkey = value\n")
-    FKDemag()
+    assert not FKDemag()._direct
 
 
 def test_repeated_solves_carry_no_state_between_evaluations():

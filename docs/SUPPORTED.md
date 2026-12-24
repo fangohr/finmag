@@ -116,7 +116,7 @@ readback** (a DOLFINx 0.10 absence, not a missing port).
 | `CubicAnisotropy` | supported, incl. spatially varying `u1`/`u2` axes (greenfield: legacy crashed on any varying axis) |
 | `DMI`, `DMI_interfacial` | supported; `dmi_type='D2D'` raises by name (**D1**) |
 | `Zeeman`, `TimeZeeman`, `DiscreteTimeZeeman`, `OscillatingZeeman`, `TimeZeemanPython`, `DipolarField` | supported; `TimeZeemanPython` rejects a *vector-valued* `time_fun` by name (**D5**) |
-| `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default |
+| `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default. `solver_type='LU'` (`demag_solver_type='LU'` in `sim_with`) solves the Poisson problems directly with a factorisation reused from setup: usually much faster per step and exact to round-off, but memory- and setup-heavy on solid meshes beyond ~100,000 nodes |
 | `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tile **pitch must be strictly larger than the mesh extent** (**D17**) |
 | `ThinFilmDemag` | supported |
 | `Demag2D`, `FixedEnergyDW`, GCR | **not available** (M7, M6, M2) |
