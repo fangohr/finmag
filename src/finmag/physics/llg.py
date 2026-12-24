@@ -100,6 +100,7 @@ class LLG(object):
         self._m_field = Field(self.S3, name="m")
         self._dmdt = Field(self.S3, name="dmdt")
         self._pins = np.array([], dtype="int")
+        self._last_rhs = None
 
         # Spin-transfer-torque state (Task 22). Both flags default off, exactly
         # as the legacy ``LLG.__init__`` did; ``use_slonczewski``/``use_zhangli``
@@ -396,7 +397,23 @@ class LLG(object):
         and ``ydot`` are the component-blocked coordinate-ordered ``xxx`` state.
         """
         ydot[:] = self.solve_for(y, t)
+        # For sundials_jtimes, which needs the field at this state.
+        self._last_rhs = (t, np.array(y), np.array(ydot),
+                          self.effective_field.H_eff.copy())
         return 0
+
+    def _field_of_last_rhs(self, t, m, fy):
+        """The effective field at ``m``, if ``fy`` is the last right-hand side.
+
+        A change of the field, or of a parameter, gives another ``fy``.
+        """
+        if self._last_rhs is None or fy is None:
+            return None
+        last_t, last_m, last_fy, H = self._last_rhs
+        if (t == last_t and np.array_equal(m, last_m)
+                and np.array_equal(fy, last_fy)):
+            return H
+        return None
 
     # -- native CVODE preconditioner / Jacobian-times-vector hooks ----------
     #
@@ -448,9 +465,12 @@ class LLG(object):
         Hp = self.effective_field.compute_jacobian_only(t)
 
         # Restore the linearisation state m and its effective field H(m, t).
+        # CVODE calls this for many mp at the m of the last right-hand side.
         self._m_field.set_with_ordered_numpy_array_xxx(m)
-        self.effective_field.update(t)
-        H = self.effective_field.H_eff
+        H = self._field_of_last_rhs(t, m, fy)
+        if H is None:
+            self.effective_field.update(t)
+            H = self.effective_field.H_eff
 
         jt = self._jtimes_numpy(
             m.reshape((3, -1)), H.reshape((3, -1)),
