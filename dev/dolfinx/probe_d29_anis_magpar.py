@@ -52,7 +52,7 @@ The script therefore checks, in order:
      average is exact on any mesh, so the residual must collapse to round-off;
      with the real m it must not.
 
-Run:  pixi run -e dolfinx python dev/dolfinx/probe_d29_anis_magpar.py
+Run:  pixi run python dev/dolfinx/probe_d29_anis_magpar.py
 """
 
 import os

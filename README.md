@@ -30,19 +30,19 @@ For production computation, use either the python3 version with dolfin 2019 or t
 
 The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64)**, and CI tests both. The commands are the same on both systems.
 
-1. Install [pixi](https://pixi.sh). On macOS, also install the Xcode Command Line Tools if you have not already (`xcode-select --install`): the native extensions are compiled with them.
+1. Install [pixi](https://pixi.sh), version 0.68 or newer (check with `pixi --version`; update with `pixi self-update`). On macOS, also install the Xcode Command Line Tools if you have not already (`xcode-select --install`): the native extensions are compiled with them.
 
 2. Get the code, install the dependencies, and build finmag (the first run installs about 1.5 GB of packages into `.pixi/` and takes a few minutes):
 
        $ git clone https://github.com/fangohr/finmag.git
        $ cd finmag
-       $ pixi run -e dolfinx setup
+       $ pixi run setup
 
 3. Run a small simulation (a permalloy bar; takes about a minute):
 
-       $ pixi run -e dolfinx demo
+       $ pixi run demo
 
-   It runs [`examples/quickstart/barmini.py`](examples/quickstart/barmini.py). To run your own script, use `pixi run -e dolfinx python my_script.py`, for example:
+   It runs [`examples/quickstart/barmini.py`](examples/quickstart/barmini.py). To run your own script, use `pixi run python my_script.py`, for example:
 
    ```python
    import finmag
@@ -68,13 +68,13 @@ The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64
 
    `pbc='1d'` or `pbc='2d'` makes the simulation periodic along x, or x and y. This works differently inside than in the older versions, and the demagnetising field now has to be periodic too: read [docs/periodic-boundaries.md](docs/periodic-boundaries.md) before moving an old script over.
 
-4. Run the tests (the same 33 test groups CI runs; about 15 minutes):
+4. Run the tests (the same 32 test groups CI runs; about 15 minutes):
 
-       $ pixi run -e dolfinx test
+       $ pixi run test
 
    Every group should pass; the run stops at the first group that fails.
 
-Always pass `-e dolfinx`: the default pixi environment holds the old FEniCS 2019 stack (Linux only, see the next section). More detail, including troubleshooting the native build and macOS notes, is in [docs/INSTALL.md](docs/INSTALL.md); [docs/testing.md](docs/testing.md) describes all test lanes.
+On `main`, everything runs on DOLFINx: the pixi workspace has a single environment, and it is the DOLFINx one, so plain `pixi run …` is all you need. (Parts of the original finmag that are not ported yet are still in the source tree, unchanged; they need the old dolfin and cannot run on `main`. [docs/SUPPORTED.md](docs/SUPPORTED.md) lists what is ported.) More detail, including troubleshooting the native build and macOS notes, is in [docs/INSTALL.md](docs/INSTALL.md); [docs/testing.md](docs/testing.md) describes all test lanes.
 
 ## About the python3 version with dolfin 2019 (pixi)
 
@@ -87,7 +87,7 @@ It installs with [pixi](https://pixi.sh) and needs no container (Linux only, at 
     $ pixi run barmini-smoke      # a small simulation
     $ pixi run barmini-suite      # the physics test suite (~30 min)
 
-You do have to check out the tag. On `main` the `src/finmag` tree is the dolfinx port, so the pixi `default` (FEniCS 2019) environment there can `import finmag` but cannot run a simulation.
+You do have to check out the tag: `main` has no FEniCS 2019 environment any more, and its `src/finmag` tree is the dolfinx port.
 
 This version is not affected by the dolfinx port's known performance problem (see [docs/performance.md](docs/performance.md)): it keeps legacy's default field operator, which is assembled once and then applied, and its compiled right-hand side. It is therefore also the convenient baseline for comparing dolfinx-port performance against the pre-port code, without needing the python2 container.
 
