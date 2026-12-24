@@ -21,6 +21,7 @@ In 2026, Hans started at attempt to update these dependencies in (see https://gi
 - Tests should confirm that code is ported correctly.
 - Performance has been sacrificed in places. For example the 'instant' feature in dolfin 2017 has disappeared, and this has been replaced by numpy code. The file [docs/SUPPORTED.md](docs/SUPPORTED.md) has more details.
 - Performance improvements will need to be done later. Where we currently stand, and what we intend to do about it, is in [docs/performance.md](docs/performance.md).
+- Periodic boundaries (`pbc=`) are back, but dolfinx has no `constrained_domain`, so they work differently from the older versions. [docs/periodic-boundaries.md](docs/periodic-boundaries.md) lists the changes.
 - Not all features have been ported to dolfinx (LLB for example is missing). Tests that test non-ported features have been kept as `xfail`. More details in [docs/SUPPORTED.md](docs/SUPPORTED.md).
 
 At `sr1` the port is a serial, deterministic simulator: the common energy terms, demag, varying materials and regions, local spin-transfer torque, time integration (SciPy and native CVODE), scheduling, restart and the common output. Thermal SLLG/LLB, normal modes, NEB and MPI time stepping are not there yet. It is not full parity with master, and the tests being green means this subset is green, not that everything is back.
@@ -33,6 +34,7 @@ A number of documents document the transition process: [transition-notes.org](do
 The current documentation lives in [docs/](docs/README.md):
 
 - [docs/SUPPORTED.md](docs/SUPPORTED.md) — what works today, how it is validated, and to what tolerance.
+- [docs/periodic-boundaries.md](docs/periodic-boundaries.md) — periodic boundaries, and what changed from the older versions.
 - [docs/decisions.md](docs/decisions.md) — what we decided during the port, and why.
 - [docs/testing.md](docs/testing.md) — the test lanes, and how to run them.
 - [docs/performance.md](docs/performance.md) — what is slow, and the plan for it.

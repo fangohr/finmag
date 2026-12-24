@@ -69,20 +69,11 @@ bit-identity with original `master` where a register row records a deviation.
 | `finmag.example.bar()`, `barmini()`, `nanowire()` | ported; meshes built with `dolfinx.mesh.create_box` |
 | `finmag.set_logging_level(level)` | dolfin-free (`finmag.util.logging_helpers`) |
 
-**Periodic boundaries** (`pbc=`):
-
-- Opposite faces of the mesh must have the same nodes and facets, as in a box
-  mesh; otherwise `ValueError`.
-- As in legacy, `sim.m`, `sim.dmdt`, `sim.alpha`, `sim.effective_field()` and
-  `compute_field()` have one entry for each distinct node: the far faces are left
-  out. Column `i` of `sim.m.reshape((3, -1))` is node `sim.pbc.nodes[i]` of the
-  mesh. The order is that of the mesh, not legacy's dof order. `sim.set_m` takes
-  such an array, or one for all nodes.
-- Saved files, `coords_and_values()` and `get_ordered_numpy_array_*()` cover the
-  whole mesh, with equal values on opposite faces.
-- The demag needs tiles that touch: `Demag(solver='FMM')` uses 1001 along each
-  periodic direction by default; the dense `'FK'` needs `nx`/`ny` and raises
-  `ValueError` without them; the treecode is refused by name.
+**Periodic boundaries** (`pbc=`): see
+[`periodic-boundaries.md`](periodic-boundaries.md), which also lists the changes
+from older versions. In short: opposite faces of the mesh must match; `sim.m` has
+one entry for each distinct node, so its columns are the nodes `sim.pbc.nodes`;
+and a demag needs tiles, which only the FMM chooses by itself.
 
 **Default integrator backend is native Sundials/CVODE** (D8), matching legacy.
 `integrator_backend="scipy"` is a fully supported explicit opt-in.
@@ -316,14 +307,19 @@ in FULL mode measures ~3161 s per relax simulation and ~8.8 h for its full
 bisection, against the script's own header comment claiming "~30 min" — a
 **~17.6× gap**.
 
-Root cause identified 2026-07-28: the port re-does `fem.form(...)` +
-`assemble_vector(...)` on **every field evaluation**
-(`src/finmag/energies/energy_base.py:183`), where legacy's default
+Root cause identified 2026-07-28: the port re-did `fem.form(...)` (now done once)
+and still does `assemble_vector(...)` on **every field evaluation**, where legacy's default
 `box-matrix-petsc` assembled the field operator **once** and then applied it
 (`b5015c5a:src/finmag/energies/energy_base.py:214-222`); the numpy RHS versus
 the compiled `Equation` backend (**M3**) compounds it.
 
-The fix is planned, not done:
+Measured directly, one right-hand side with the default dense demag takes 1.8
+times as long as legacy's at 20787 dofs
+([`performance.md`](performance.md#measured-against-legacy-2026-10-09)). Demag is
+most of the time of a typical run, and `solver_type='LU'` and `Demag(solver='FMM')`
+reduce it: see [the timings](performance.md#demag-solvers-compared-2026-12-24).
+
+The rest of the fix is planned, not done:
 [`plans/2026-07-28-post-sr1-performance.md`](plans/2026-07-28-post-sr1-performance.md)
 rebuilds the precompute as an *internal* optimisation of `box-assemble`
 semantics — it does **not** resurrect the removed legacy method names (D32
