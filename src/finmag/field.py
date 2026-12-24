@@ -5,6 +5,7 @@ and the legacy ``xyz``/``xxx`` array views explicit.
 """
 
 import numbers
+import weakref
 
 import numpy as np
 from dolfinx import fem, geometry, io, la
@@ -760,8 +761,7 @@ class Field:
         return self.theta, self.phi
 
     def _owned_scalar_dofs(self):
-        dofmap = self.functionspace.dofmap
-        return dofmap.index_map.size_local * dofmap.index_map_bs
+        return owned_scalar_dofs(self.functionspace)
 
     def _owned_nodal_values(self):
         owned = self._owned_scalar_dofs()
@@ -1045,8 +1045,52 @@ def _assemble_scalar(domain, expression):
     return domain.comm.allreduce(local_value, op=MPI.SUM)
 
 
+# Cache of computed owned-vertex->dof permutations, keyed by the identity of
+# the function space they belong to (``dolfinx`` function spaces are neither
+# hashable nor cheaply comparable, so they cannot key a dict directly and
+# ``WeakKeyDictionary`` is unavailable). Each entry is dropped by a
+# ``weakref.finalize`` callback when its space is collected, so the cache never
+# pins a retired space -- or its mesh -- in memory. [Claude Opus 5]
+_PERMUTATION_CACHE = {}
+
+
 def _owned_vertex_to_dof(functionspace):
-    """Map owned mesh-vertex order to owned blocked dof order by coordinate."""
+    """Map owned mesh-vertex order to owned blocked dof order by coordinate.
+
+    The permutation is a pure function of ``functionspace`` -- its dof
+    coordinates and its mesh geometry -- so it is computed once per space and
+    cached. This matters because it sits on the hottest path in the port: every
+    interaction's ``compute_field`` (through :func:`owned_raw_to_blocked`),
+    ``EffectiveField``'s write-back and ``LLG``'s ``m``/``dm/dt`` conversions
+    all need it, and computing it builds and queries a ``cKDTree`` over every
+    dof coordinate. Uncached, that was rebuilt six times per right-hand-side
+    evaluation and measured ~34% of one evaluation on a 20787-dof mesh
+    (register **P1**).
+
+    The returned array is read-only: it is shared between every caller holding
+    this space, and callers use it only as an index.
+
+    The cache assumes mesh geometry is not mutated in place after a space is
+    built, which no supported finmag surface does -- rebinding to a different
+    mesh constructs new function spaces, and therefore new cache entries.
+    """
+    key = id(functionspace)
+    cached = _PERMUTATION_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    permutation = _compute_owned_vertex_to_dof(functionspace)
+    permutation.flags.writeable = False
+    _PERMUTATION_CACHE[key] = permutation
+    # Evict on collection of the space. The callback cannot outlive its space,
+    # so it can never drop an entry belonging to a later space that happens to
+    # reuse the address; a missed eviction would only cost a recomputation.
+    weakref.finalize(functionspace, _PERMUTATION_CACHE.pop, key, None)
+    return permutation
+
+
+def _compute_owned_vertex_to_dof(functionspace):
+    """Compute (uncached) the owned-vertex-to-dof coordinate permutation."""
     domain = functionspace.mesh
     dof_coordinates = functionspace.tabulate_dof_coordinates()
     vertex_coordinates = domain.geometry.x
@@ -1093,6 +1137,40 @@ def _owned_vertex_to_dof(functionspace):
     if np.any(permutation >= num_owned_dofs):
         raise ValueError("owned vertices did not map exclusively to owned dofs")
     return permutation
+
+
+def owned_scalar_dofs(functionspace):
+    """Number of owned (non-ghost) scalar dof entries of ``functionspace``.
+
+    ``index_map.size_local * index_map_bs``: the length of the leading, owned
+    slice of ``Function.x.array`` and of any assembled vector over this space.
+    """
+    dofmap = functionspace.dofmap
+    return dofmap.index_map.size_local * dofmap.index_map_bs
+
+
+def assemble_owned(expression, functionspace):
+    """Assemble a linear form and return its owned rank-local dof array.
+
+    ``expression`` is a UFL form, or an already-compiled :class:`dolfinx.fem.Form`
+    when the caller caches the compiled form across evaluations (the hot paths
+    do; recompiling per call is what register **P1** removed).
+
+    The owner/ghost accumulation is the part worth having in one place: an
+    assembled vector holds only each rank's own cell contributions, so owned
+    entries on a shared node are incomplete until the ghost contributions are
+    scattered back (``scatter_reverse`` with ``add``) and the now-complete owned
+    values are pushed out again (``scatter_forward``). Getting this wrong gives
+    results that are right in serial and silently wrong on a partition
+    boundary, which is why every caller must use this rather than assembling
+    inline.
+    """
+    compiled = (expression if isinstance(expression, fem.Form)
+                else fem.form(expression))
+    vector = fem.assemble_vector(compiled)
+    vector.scatter_reverse(la.InsertMode.add)
+    vector.scatter_forward()
+    return vector.array[: owned_scalar_dofs(functionspace)].copy()
 
 
 def owned_raw_to_blocked(functionspace, raw_array):

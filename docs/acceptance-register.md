@@ -706,7 +706,97 @@ but still belong to the master-parity backlog.
 
 **Issue:** std_prob_3 FULL-mode runs ~17.6x slower than its own legacy-era header claims
 
-**Detail:** The FULL-mode bisection measures ~3161s per relax simulation (mesh build + relax + energy + write, `lfactor=8.0`, `divisions=16`); the workload is iteration-bounded at exactly 10 simulations, so the full bisection is ~31610s (~8.8h) against the script's own header comment of "~30 min" for the whole bisection (~17.6x gap). Genuinely ambiguous whether this is a port performance regression or a stale/aspirational legacy comment — nobody has run legacy master, and the timeout was sized to measured reality, not to the comment. Evidence: SR1 task-3 report (`.superpowers/sdd/2026-07-27-sr1-completion/task-3-report.md`, "Third round: std_prob_3 timeout from measured rate"); commit `c02809bf`; cross-ref M3 (the compiled-RHS backend, leading suspect). **ROOT CAUSE IDENTIFIED 2026-07-28 (SR1 S6):** the port re-does `fem.form(...)` + `assemble_vector(...)` on EVERY field evaluation (`src/finmag/energies/energy_base.py:183`, `_compute_field_raw` -> `_assemble_vector_owned(self.dE_dm, ...)`), whereas legacy's default `method="box-matrix-petsc"` assembled the field operator ONCE at setup and merely applied it per evaluation (`git show b5015c5a:src/finmag/energies/energy_base.py`, lines 214-222). The numpy LLG RHS versus master's compiled `Equation` backend (M3) compounds it. FIX PLAN: `docs/plans/2026-07-28-post-sr1-performance.md`, which rebuilds assemble-once as an INTERNAL optimisation of `box-assemble` semantics -- it does not resurrect the removed legacy `method=` names (D32 stands)
+**Detail:** The FULL-mode bisection measures ~3161s per relax simulation
+(mesh build + relax + energy + write, `lfactor=8.0`, `divisions=16`); the
+workload is iteration-bounded at exactly 10 simulations, so the full bisection
+is ~31610s (~8.8h) against the script's own header comment of "~30 min" for the
+whole bisection -- a ~17.6x gap. Evidence: SR1 task-3 report
+(`.superpowers/sdd/2026-07-27-sr1-completion/task-3-report.md`, "Third round:
+std_prob_3 timeout from measured rate"); commit `c02809bf`.
+
+That ~17.6x headline is **superseded**, and the ambiguity this row opened with
+("is it a port regression or a stale legacy comment?") is resolved: it compared
+the port against a script comment nobody had validated. Measured directly
+against legacy at matched mesh and physics, the pre-fix gap on a realistic
+right-hand side was **7.8x**, and it is **1.76x** after the fixes below. The
+narrative, tables, methodology and caveats live in
+[`performance.md`](performance.md) ("Measured against legacy"); this row records
+the decisions and the audit trail rather than duplicating that text.
+
+Findings, newest first:
+
+- **2026-10-09 `0331f2d9`** -- first direct legacy comparison (frozen oracle
+  `ba928093`, dolfin 2019.1.0). Per right-hand-side evaluation at 20787 dofs
+  with FK demag: legacy 17.31 ms, port pre-fix 135.81 ms (7.8x), port now
+  30.48 ms (1.76x). Two consequences for the plan: against legacy's
+  `box-assemble` -- the mechanism the port actually implements -- the port is
+  now **1.89x faster**, so the residual gap is legacy's assemble-once/apply
+  default alone and nothing intrinsic to DOLFINx; and the uncompiled numpy
+  right-hand side (**M3**) is **not** a significant cost at these sizes (~1.4 ms
+  of the port's 12.41 ms, against legacy's whole 2.41 ms including its compiled
+  kernel), which corrects this row's earlier "compounding factor" framing.
+  Tasks T3/T4 should therefore reach rough parity with legacy rather than merely
+  approach it. Noted in passing: M3's own row misnames the lost compiled module
+  as `Equation`/`terms`; the entry point is `llg.so`/`calc_llg_dmdt`. Left for
+  M3's row to correct. The same measurement also corrected the combined figure
+  for the two energy fixes below: the **7.8x** recorded for them was a
+  single-shot timing, and averaging over several warm calls on the same meshes
+  gives **10.1x** (125.41 -> 12.41 ms).
+- **2026-10-09 `45c59119`** -- the phi_2 Laplace right-hand side is no longer
+  re-assembled from a zero-valued form each evaluation (demag 19385 -> 16786 us
+  at 20787 dofs; 855 -> 334 us at 528). Reusing a ghosted vector is the hazard:
+  owned-only zeroing leaves the previous solve's lifting contribution for the
+  reverse scatter to accumulate, measured at **54% field corruption under two
+  ranks** while serial stays clean. FK demag had NO multi-rank coverage, so a
+  repeated-solve statelessness check was added to
+  `energies_dolfinx_mpi_probe.py`, confirmed to fail with the wrong zeroing.
+- **2026-10-08 `9ddd8bea` + `416cbc54`** -- `UniaxialAnisotropy` no longer
+  carries the `- K2*(axis.m)**4` quartic term when K2 is the constant `0` (its
+  default). That term is degree 8, so FFCx raised the quadrature degree for the
+  whole form at a measured 7.0x in assembly (60.1 ms vs 8.5 ms for the K1 term
+  alone) regardless of K2's value. 65.0 -> 12.5 ms. `416cbc54` scoped the test
+  to a declared constant, which keeps the decision rank-invariant by
+  construction instead of requiring a collective; a spatially varying K2 keeps
+  the term even where it evaluates to zero. Until 2026-12-24 a K2 changed after
+  `setup()` was ignored; the term is now put back when K2 is no longer zero.
+- **2026-10-08 `9216c541`** -- the owned-vertex->dof permutation is cached per
+  function space instead of rebuilding a scipy `cKDTree` six times per
+  right-hand-side evaluation. 96.8 -> 65.0 ms. (Plan task T5 had this as
+  probe-gated "ONLY if >= 10%"; it was 34% before anything else changed.)
+- **2026-07-28 (SR1 S6)** -- root cause identified: the port re-does
+  `fem.form(...)` + `assemble_vector(...)` on EVERY field evaluation
+  (`src/finmag/energies/energy_base.py:183`, `_compute_field_raw`), where
+  legacy's default `box-matrix-petsc` assembled the field operator ONCE at setup
+  and merely applied it per evaluation
+  (`b5015c5a:src/finmag/energies/energy_base.py`, lines 214-222). Fix plan:
+  [`plans/2026-07-28-post-sr1-performance.md`](plans/2026-07-28-post-sr1-performance.md),
+  which rebuilds assemble-once as an INTERNAL optimisation of `box-assemble`
+  semantics and does not resurrect the removed legacy `method=` names (**D32**
+  stands). The 2026-10-08 profiling later found this named cause to be only
+  ~0.4% of an evaluation, with its cost flat (~110-130 us) rather than
+  mesh-dependent.
+
+Open, and needing an owner ruling:
+
+- **The demag Krylov solves never warm-start.** `_ksp()` sets no
+  `setInitialGuessNonzero`, so both solves start from zero on every evaluation
+  although consecutive calls change `m` only slightly. At 42% of the
+  right-hand side this is the largest single item left, but it is the first
+  change that would **not** be value-exact: a solve converged to `rtol=1e-6`
+  lands within ~1e-6 of exact whatever its starting point, so results shift six
+  orders above the 1e-12 bound the rest of this work holds to. The ruling needed
+  is either to tighten the tolerance so the warm-started result is strictly more
+  accurate than today's, or to grant solver-level changes a different bound.
+  Nothing is implemented pending that decision.
+- **Task T4 must gate its fast path on K2.** The precomputed-matrix prototype
+  reproduces the current field to 5e-16..6e-15 (Exchange 16.8x,
+  `UniaxialAnisotropy` 133x) but is **invalid when `K2 != 0`** (relative
+  difference 0.78), because the quartic term makes `dE_dm` cubic in m. The
+  plan's "same pattern as T3" wording for T4 does not say this.
+
+P1 stays OPEN: the above are component measurements, and the row closes only
+with the end-to-end FULL-lane re-measurement and timeout recalibration the fix
+plan's task T7 defines.
 
 **Recommendation:** Open as a register row and investigate post-SR1 (profile one `relax()` at these settings and attribute the cost; cross-ref M3). SR1 is a correctness declaration and the example passes, but a ~9-hour example that legacy claimed took 30 minutes is a real handoff hazard and should not be declared silently
 
