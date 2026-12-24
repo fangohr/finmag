@@ -8,6 +8,10 @@ The FMM boundary operator started here and is now `Demag(solver='FMM')`
 
       pixi run -e dolfinx python dev/dolfinx/fmm/benchmark.py cube:32 film:70
 
+- `skyrmion.py`: relaxes the skyrmion of the nanodisk tutorial notebook with the
+  dense and FMM demag, and compares results and run times. `skyrmion.png` is its
+  output on an Apple Silicon Mac (12 cores); the three runs took 20 minutes.
+
 - `fast_poisson.py`: probe for meshes too large for `solver_type='LU'`: CG with
   cheaper AMG settings and a warm start. Not in `src/`: warm starting needs an
   owner ruling (register P1).
