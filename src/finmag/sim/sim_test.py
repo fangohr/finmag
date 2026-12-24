@@ -233,8 +233,7 @@ def _fnormalise(arr):
     a = a.reshape((3, -1))
     a_norm = np.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
     a = a / a_norm
-    a.shape = (-1,)
-    return a
+    return a.reshape((-1,))
 
 
 def num_interactions(sim):
@@ -553,9 +552,8 @@ def test_sim_ode(do_plot=False):
     length_error = []
     for t in ts:
         sim.advance_time(t)
-        mm = sim.m.copy()
+        mm = sim.m.copy().reshape((3, -1))
 
-        mm.shape = (3, -1)
         mx, my, mz = mm[:, 0]  # same as m_average for this macrospin problem
         mzs.append(mz)
         length = np.sqrt(mx ** 2 + my ** 2 + mz ** 2)

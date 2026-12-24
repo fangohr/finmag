@@ -32,7 +32,9 @@ what you need.
 3. [acceptance-register.md](acceptance-register.md)
    — disposition of every known master/DOLFINx difference.
 4. [plans/2026-07-28-post-sr1-performance.md](plans/2026-07-28-post-sr1-performance.md)
-   — the one live plan.
+   — the post-SR1 performance plan.
+5. [plans/2026-12-21-macos-arm64.md](plans/2026-12-21-macos-arm64.md)
+   — the macOS (Apple Silicon) port, and fixes from it that must reach `main`.
 
 ## Historical record
 

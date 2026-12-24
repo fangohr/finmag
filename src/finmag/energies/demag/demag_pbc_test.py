@@ -172,7 +172,16 @@ def compute_field(mesh, nx=1, ny=1, m0=(1, 0, 0), pbc=None):
     return evaluate_at_point(field, (0, 0, 0)) / Ms
 
 
-@pytest.mark.xfail(strict=True, reason="master drives the touching MacroGeometry "
+# On osx-arm64 the touching-tile periodic BEM comes out finite and master's
+# tolerances in test_field_1d/test_field_2d are met, i.e. the P2.2a
+# coincident-node defect does not reproduce there (cause not yet understood;
+# not FMA in the C kernel, not a one-ulp coordinate difference -- both
+# checked on linux-64). The two xfails are therefore strict everywhere except
+# macOS, and the defect pin is skipped on macOS. Register D36. [Claude Opus 5.5]
+_PBC_DEFECT_STRICT = sys.platform != "darwin"
+
+
+@pytest.mark.xfail(strict=_PBC_DEFECT_STRICT, reason="master drives the touching MacroGeometry "
                    "default (coincident boundary nodes); the ported periodic BEM "
                    "row sums reach -2, so the demag field is ~158% wrong and "
                    "master's 0.012/0.02 tolerances cannot pass. Measured max rel "
@@ -195,7 +204,7 @@ def test_field_1d():
     assert max(error) < 0.02  # master 0.02; measured ~22.2 (touching-tile defect)
 
 
-@pytest.mark.xfail(strict=True, reason="master drives the touching MacroGeometry "
+@pytest.mark.xfail(strict=_PBC_DEFECT_STRICT, reason="master drives the touching MacroGeometry "
                    "default (coincident boundary nodes); the ported periodic BEM "
                    "row sums reach -2, so the demag field is grossly wrong and "
                    "master's 0.01/0.004 tolerances cannot pass. Same coincident-"
@@ -636,6 +645,7 @@ def test_pbc_in_plane_thin_film_demag_factor_tends_to_zero():
     assert Nx[2] < 1e-2, Nx
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a coincident-node defect does not reproduce on osx-arm64 (register D36)")
 def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
     """Pin the coincident-node defect in the periodic BEM assembly (P2.2a).
 

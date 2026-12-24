@@ -11,6 +11,7 @@ Marc-Antonio Bisotti<sup>1</sup>, Marijan Beg<sup>1,2</sup>, Weiwei Wang<sup>1</
 | Description | Badge |
 | --- | --- |
 | Tests | [![test-fast](https://github.com/fangohr/finmag/workflows/test-fast/badge.svg)](https://github.com/fangohr/finmag/actions) |
+|       | [![test-macos](https://github.com/fangohr/finmag/workflows/test-macos/badge.svg)](https://github.com/fangohr/finmag/actions) |
 |       | [![docker-image](https://github.com/fangohr/finmag/workflows/docker-image/badge.svg)](https://github.com/fangohr/finmag/actions) |
 | Binder | [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/fangohr/finmag/HEAD?filepath=binder%2Findex.ipynb) |
 | License | [![License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause) |
@@ -19,11 +20,49 @@ Marc-Antonio Bisotti<sup>1</sup>, Marijan Beg<sup>1,2</sup>, Weiwei Wang<sup>1</
 
 
 
-## About the `main` branch (python3)
+## About the `main` branch (python3, dolfinx)
 
-We are working towards a python3 version of finmag making use of the newer dolfinx. That is now on `main`, and not necessarily usable (yet). Details are available in [dolfinx-transition.md](dolfinx-transition.md). What is already supported is documented in [docs/SUPPORTED.md](docs/SUPPORTED.md).
+We are working towards a python3 version of finmag making use of the newer [dolfinx](https://github.com/FEniCS/dolfinx). That is now on `main`, and not necessarily usable (yet): it supports a documented subset of the original finmag (serial, deterministic micromagnetics; see [docs/SUPPORTED.md](docs/SUPPORTED.md)), and it is currently much slower than the original on larger problems (about 17 times in the one measured case; see [docs/performance.md](docs/performance.md)). Details of the port are in [dolfinx-transition.md](dolfinx-transition.md).
 
 For production computation, use either the python3 version with dolfin 2019 or the python2 version (see the next two sections).
+
+### Install, test and run a simulation (Linux and macOS)
+
+The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64)**, and CI tests both. The commands are the same on both systems.
+
+1. Install [pixi](https://pixi.sh). On macOS, also install the Xcode Command Line Tools if you have not already (`xcode-select --install`): the native extensions are compiled with them.
+
+2. Get the code, install the dependencies, and build finmag (the first run installs about 1.5 GB of packages into `.pixi/` and takes a few minutes):
+
+       $ git clone https://github.com/fangohr/finmag.git
+       $ cd finmag
+       $ pixi run -e dolfinx setup
+
+3. Run a small simulation (a permalloy bar; takes about a minute):
+
+       $ pixi run -e dolfinx demo
+
+   It runs [`examples/quickstart/barmini.py`](examples/quickstart/barmini.py). To run your own script, use `pixi run -e dolfinx python my_script.py`, for example:
+
+   ```python
+   import finmag
+
+   sim = finmag.example.barmini()   # 3x3x10 nm permalloy bar, m0 = (1, 0, 1)
+   sim.run_until(1e-10)             # integrate the LLG equation for 0.1 ns
+   print(sim.m_average)             # volume-averaged magnetisation
+   print(sim.total_energy())        # total energy, J
+   sim.relax()                      # relax to equilibrium
+   ```
+
+   For your own geometry and materials, use `finmag.sim_with(mesh, Ms, m_init, ...)` with a `dolfinx.mesh.Mesh`; [docs/SUPPORTED.md](docs/SUPPORTED.md) lists what is available, and [`examples/`](examples) has more scripts.
+
+4. Run the tests (the same 33 test groups CI runs; about 15 minutes):
+
+       $ pixi run -e dolfinx test
+
+   Every group should pass; the run stops at the first group that fails.
+
+Always pass `-e dolfinx`: the default pixi environment holds the old FEniCS 2019 stack (Linux only, see the next section). More detail, including troubleshooting the native build and macOS notes, is in [docs/INSTALL.md](docs/INSTALL.md); [docs/testing.md](docs/testing.md) describes all test lanes.
 
 ## About the python3 version with dolfin 2019 (pixi)
 

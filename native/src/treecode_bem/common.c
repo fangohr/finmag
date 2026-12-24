@@ -10,7 +10,7 @@ inline double pow2(double x) {
     return x*x;
 }
 
-inline double distance(double *x, double *y) {
+static inline double distance(double *x, double *y) {
     double r = 0;
     r = (x[0] - y[0])*(x[0] - y[0])
             +(x[1] - y[1])*(x[1] - y[1])
@@ -18,7 +18,7 @@ inline double distance(double *x, double *y) {
     return sqrt(r);
 }
 
-inline double tri_max(double x, double y, double z) {
+static inline double tri_max(double x, double y, double z) {
 
     double tmp = x > y ? x : y;
 
@@ -27,7 +27,7 @@ inline double tri_max(double x, double y, double z) {
     return x;
 }
 
-inline double tri_min(double x, double y, double z) {
+static inline double tri_min(double x, double y, double z) {
 
     double tmp = x < y ? x : y;
 
@@ -79,7 +79,7 @@ inline double det2(double *dx, double *dy, double *dz) {
 
 }
 
-inline double det(double *x, double *y, double *z) {
+static inline double det(double *x, double *y, double *z) {
     double d;
     d = x[0] * y[1] * z[2] + x[1] * y[2] * z[0] \
       + x[2] * y[0] * z[1] - x[0] * y[2] * z[1] \
@@ -87,13 +87,13 @@ inline double det(double *x, double *y, double *z) {
     return d;
 }
 
-inline double dot(double *x, double *y) {
+static inline double dot(double *x, double *y) {
     double res;
     res = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
     return res;
 }
 
-inline double norm(double *p) {
+static inline double norm(double *p) {
 
     double tmp = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
 
@@ -112,7 +112,7 @@ void vector_unit(double *p, double *up) {
     up[2] = p[2] * tmp;
 }
 
-inline void cross(double *x, double *y, double *z) {
+static inline void cross(double *x, double *y, double *z) {
     z[0] = x[1] * y[2] - x[2] * y[1];
     z[1] = -x[0] * y[2] + x[2] * y[0];
     z[2] = x[0] * y[1] - x[1] * y[0];

@@ -26,6 +26,13 @@ recorded owner decision, not an informal note.
 
 ## 1. Install and first simulation
 
+**Platforms:** Linux (`linux-64`) and macOS on Apple Silicon (`osx-arm64`).
+CI runs the 33 gates on both. On macOS see the
+[macOS notes](INSTALL.md#macos-notes) (Xcode Command Line Tools; `TMPDIR`
+for MPI) and register rows **D35** (frozen sphere mesh in the FK demag
+sphere tests) and **D36** (the P2.2a periodic-demag defect does not
+reproduce on macOS).
+
 ```bash
 pixi install -e dolfinx                          # solve/sync the environment
 pixi run -e dolfinx dolfinx-install-editable     # editable install of src/finmag
@@ -501,7 +508,7 @@ CI T7 re-run reproduced this exact tally with zero deltas.)
 
 `errors=0`/`failed=0` is now the expected, enforced shape (the
 `test-python.yml` weekly/on-demand CI job greps the inventory line for it —
-see [`testing.md`](testing.md) for all six CI workflows, including
+see [`testing.md`](testing.md) for all seven CI workflows, including
 `test-fast.yml` (the push/PR fast gate), `test-python.yml` (the
 weekly-on-default-branch plus on-demand full-suite inventory) and
 `test-slow.yml` (the on-demand-only heavy FULL example lane)); every
