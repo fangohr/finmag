@@ -117,6 +117,8 @@ class EnergyBase:
             m.f,
             vector_test,
         )
+        # Compiled once: it reads the current values of m and the coefficients.
+        self._dE_dm_form = fem.form(self.dE_dm)
 
         self.nodal_volume_S1 = _nodal_volume_owned(self.S1)
         self.nodal_volume_S3 = _nodal_volume_owned(m.functionspace)
@@ -178,7 +180,7 @@ class EnergyBase:
         mean). Kept raw because it pairs elementwise with the raw
         ``nodal_volume_S3`` weights.
         """
-        derivative = assemble_owned(self.dE_dm, self.m.functionspace)
+        derivative = assemble_owned(self._dE_dm_form, self.m.functionspace)
         return derivative / self.nodal_volume_S3
 
     def average_field(self):
