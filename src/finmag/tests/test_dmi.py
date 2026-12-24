@@ -63,7 +63,7 @@ here against ``git show b5015c5a``, the mapping content itself is unchanged):
     DOLFINx DMI implementation to compare ``box-assemble`` against yet.
 
 ``src/finmag/energies/dmi_test.py`` (4 test functions; RETAINED in the tree --
-the two PBC functions below are deferred, not covered):
+the two PBC functions below are covered elsewhere):
   - test_dmi_uses_unit_length_2dmesh -> GENUINE GAP, RESTORED below as
     ``test_dmi_energy_is_unit_length_invariant_across_rescaled_meshes``.
     Unlike the fixed-mesh ``unit_length ** (dim-1)`` formula checks above
@@ -79,16 +79,8 @@ the two PBC functions below are deferred, not covered):
     file's ``test_sim_with_dmi_builds_and_computes`` asserts
     ``dmi.name == "DMI"`` exactly, a strict superset of master's mere
     ``hasattr(dmi, 'name')``.
-  - test_dmi_pbc2d -> DEFERRED. Already ``@pytest.mark.xfail(reason=
-    "unfixed bug")`` in master itself ("We dont use PBC at the moment").
-    Periodic boundary conditions are deferred by name at the
-    ``Simulation`` level repo-wide (``finmag/sim/sim.py``:
-    ``if pbc is not None: _deferred("pbc", ...)``), not a DMI-specific
-    gap; nothing DMI-specific to restore.
-  - test_dmi_pbc2d_1D -> DEFERRED for the same repo-wide PBC reason
-    (``Simulation(..., pbc='2d')`` raises ``NotImplementedError`` by
-    name); this test also relies on ``sim.relax(...)``/domain-wall
-    dynamics, out of scope for a DMI energy-class port regardless.
+  - test_dmi_pbc2d, test_dmi_pbc2d_1D -> covered: restored in
+    ``finmag/util/pbc_test.py``.
 
 ``src/finmag/tests/test_dmi_terms.py`` (RETAINED in the tree; unconditionally
 skipped/dead IN

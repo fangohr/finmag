@@ -47,8 +47,10 @@ from mpi4py import MPI
 from petsc4py import PETSc
 
 from finmag.field import (Field, assemble_owned, associated_scalar_space,
+                          nodal_average,
                           owned_raw_to_blocked)
 from finmag.util.configuration import get_config_option
+from finmag.util.pbc2d import seam_of
 
 from .fk_demag_boundary import boundary_bem_arrays, boundary_solid_angles
 
@@ -126,6 +128,60 @@ class _NeumannCholesky:
         self._nullspace.remove(x)
 
 
+class _PeriodicPotentials:
+    """The two Poisson problems with paired nodes merged.
+
+    For a simulation with periodic boundaries whose tiles touch. The side faces
+    between tiles are not a boundary then: phi_1 is continuous through them, so
+    they add nothing to the boundary integral, and phi_2 is prescribed only on
+    the real surfaces. Treating a tile as a body with side faces instead leaves
+    field errors of some 3% of Ms next to them, which refinement does not remove.
+    """
+
+    def __init__(self, stiffness, seam, boundary_dofs):
+        n = stiffness.getSize()[0]
+        distinct = np.arange(n)
+        distinct[seam.far] = seam.near
+        _, self._distinct = np.unique(distinct, return_inverse=True)
+        self._merge = PETSc.Mat().createAIJ(
+            (n, self._distinct.max() + 1),
+            csr=(np.arange(n + 1, dtype=PETSc.IntType),
+                 self._distinct.astype(PETSc.IntType), np.ones(n)))
+        self._merge.assemble()
+
+        self.A_neumann = stiffness.ptap(self._merge)
+        self.nullspace = PETSc.NullSpace().create(
+            constant=True, comm=stiffness.getComm())
+
+        surface = seam.dofs_on_surface()
+        self._from_boundary = np.isin(boundary_dofs, surface)
+        self._surface, self._row = np.unique(
+            self._distinct[boundary_dofs[self._from_boundary]],
+            return_inverse=True)
+        self.A_dirichlet = self.A_neumann.copy()
+        self.A_dirichlet.zeroRowsColumns(
+            self._surface.astype(PETSc.IntType), 1.0)
+        self._b, self._x = self.A_neumann.createVecs()
+
+    def solve_phi_1(self, solver, b, x):
+        self._merge.multTranspose(b, self._b)
+        self.nullspace.remove(self._b)
+        solver.solve(self._b, self._x)
+        self._merge.mult(self._x, x)
+
+    def solve_phi_2(self, solver, boundary_values, x):
+        """Laplace's equation with the given values on the real surfaces."""
+        values = (np.bincount(self._row, boundary_values[self._from_boundary])
+                  / np.bincount(self._row))
+        self._x.set(0.0)
+        self._x.array[self._surface] = values
+        self.A_neumann.mult(self._x, self._b)
+        self._b.scale(-1.0)
+        self._b.array[self._surface] = values
+        solver.solve(self._b, self._x)
+        self._merge.mult(self._x, x)
+
+
 class FKDemag(object):
     """Fredkin-Koehler hybrid FEM/BEM demagnetising field (DOLFINx port).
 
@@ -139,6 +195,10 @@ class FKDemag(object):
 
     ``None`` reads ``[demag] solver_type`` from ``.finmagrc``, else 'Krylov'.
     """
+
+    # Tiles along each periodic direction of the simulation if the caller gives
+    # none. The dense matrix takes time for each tile, so it has no default.
+    PERIODIC_TILES = None
 
     def __init__(self, name="Demag", thin_film=False, macrogeometry=None,
                  solver_type=None, parameters=None):
@@ -247,6 +307,7 @@ class FKDemag(object):
         # single override point: the base class builds the dense Fredkin-Koehler
         # BEM (or the periodic image-sum BEM when ``macrogeometry`` is set);
         # ``TreecodeBEM`` overrides it to build a fast-summation approximation.
+        touching = self._match_periodic_boundary()
         if not hasattr(self, "_bem"):
             coords, cells, b2g = boundary_bem_arrays(self.domain, self.S1)
             self._setup_bem(coords, cells, b2g)
@@ -289,6 +350,14 @@ class FKDemag(object):
         # integral to assemble (register P1).
         self._b2 = fem_petsc.create_vector(self.S1)
 
+        self._periodic = None
+        if touching:
+            self._periodic = _PeriodicPotentials(
+                self._A_neumann, seam_of(self.S1), self._b2g_map)
+            self._A_neumann = self._periodic.A_neumann
+            self._A_dirichlet = self._periodic.A_dirichlet
+            self._nullspace = self._periodic.nullspace
+
         if self._direct:
             self._poisson_solver = _NeumannCholesky(
                 self._A_neumann, self._nullspace)
@@ -301,6 +370,45 @@ class FKDemag(object):
             self._laplace_solver = _ksp(
                 self._A_dirichlet, self.parameters["phi_2_solver"],
                 self.parameters["phi_2_preconditioner"], self.parameters["phi_2"])
+
+    def _match_periodic_boundary(self):
+        """Tile the sample along the periodic directions of the simulation.
+
+        Return whether it is periodic with touching tiles along all of them.
+        """
+        from .fk_demag_pbc import MacroGeometry
+
+        seam = seam_of(self.S3)
+        if seam is None:
+            return False
+        axes, extents = seam.boundary.axes, seam.boundary.extents
+        if self.macrogeometry is None:
+            if self.PERIODIC_TILES is None:
+                raise ValueError(
+                    "the demag of a simulation with periodic boundaries (pbc) "
+                    "needs a number of tiles: pass nx and ny to sim_with, or "
+                    "macrogeometry=MacroGeometry(nx, ny) to Demag.")
+            self.macrogeometry = MacroGeometry(
+                *[self.PERIODIC_TILES if axis in axes else 1 for axis in (0, 1)])
+        tiles = self.macrogeometry
+        if tiles.Ts is not None and tiles.dx is None:
+            return False  # placed by the caller
+        touching = True
+        for axis, n, pitch in ((0, tiles.nx, tiles.dx), (1, tiles.ny, tiles.dy)):
+            if axis not in axes:
+                continue
+            if n == 1:
+                touching = False
+                logger.warning(
+                    "The simulation is periodic along %s, but its demag has a "
+                    "single tile there.", "xy"[axis])
+            elif pitch is not None and pitch > extents[axis] * (1 + 1e-3):
+                touching = False
+                logger.warning(
+                    "The simulation is periodic along %s, but the tiles of its "
+                    "demag are %g apart, with gaps between them (the mesh "
+                    "measures %g).", "xy"[axis], pitch, extents[axis])
+        return touching
 
     def _setup_bem(self, coords, cells, b2g):
         """Build the boundary-element operator (base: dense FK or periodic BEM).
@@ -338,15 +446,31 @@ class FKDemag(object):
         b1 = fem_petsc.assemble_vector(self._divergence_form)
         b1.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES,
                        mode=PETSc.ScatterMode.REVERSE)
-        # source is orthogonal to constants; project to be safe.
-        self._nullspace.remove(b1)
-        self._poisson_solver.solve(b1, self._phi_1.x.petsc_vec)
+        if self._periodic is not None:
+            self._periodic.solve_phi_1(
+                self._poisson_solver, b1, self._phi_1.x.petsc_vec)
+        else:
+            # source is orthogonal to constants; project to be safe.
+            self._nullspace.remove(b1)
+            self._poisson_solver.solve(b1, self._phi_1.x.petsc_vec)
         self._phi_1.x.scatter_forward()
         b1.destroy()
 
         # phi_2 boundary values from the BEM, then Laplace solve.
         phi_1_boundary = self._phi_1.x.array[self._b2g_map]
         bem_values = self._apply_bem(phi_1_boundary)
+        if self._periodic is not None:
+            self._periodic.solve_phi_2(
+                self._laplace_solver, bem_values, self._phi_2.x.petsc_vec)
+        else:
+            self._solve_phi_2(bem_values)
+        self._phi_2.x.scatter_forward()
+
+        # phi = phi_1 + phi_2
+        self._phi.x.array[:] = self._phi_1.x.array + self._phi_2.x.array
+        self._phi.x.scatter_forward()
+
+    def _solve_phi_2(self, bem_values):
         self._g_bc.x.array[:] = 0.0
         self._g_bc.x.array[self._b2g_map] = bem_values
         self._g_bc.x.scatter_forward()
@@ -373,11 +497,6 @@ class FKDemag(object):
                              mode=PETSc.ScatterMode.REVERSE)
         fem_petsc.set_bc(self._b2, [self._bc])
         self._laplace_solver.solve(self._b2, self._phi_2.x.petsc_vec)
-        self._phi_2.x.scatter_forward()
-
-        # phi = phi_1 + phi_2
-        self._phi.x.array[:] = self._phi_1.x.array + self._phi_2.x.array
-        self._phi.x.scatter_forward()
 
     def compute_potential(self):
         """Compute and return the total magnetic scalar potential Function."""
@@ -411,12 +530,7 @@ class FKDemag(object):
 
     def average_field(self):
         """Collective arithmetic average of the demag field over owned nodes."""
-        values = self._compute_field_raw().reshape((-1, 3))
-        local_sum = np.sum(values, axis=0)
-        global_sum = np.zeros_like(local_sum)
-        self.domain.comm.Allreduce(local_sum, global_sum, op=MPI.SUM)
-        count = self.domain.comm.allreduce(values.shape[0], op=MPI.SUM)
-        return global_sum / count
+        return nodal_average(self.S3, self._compute_field_raw())
 
     def _load_H_func(self):
         """Copy the current demag field (owned) into ``self._H_func``."""

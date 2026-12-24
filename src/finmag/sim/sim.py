@@ -19,7 +19,8 @@ Deliberate deviations from the legacy module (all documented in
 ``transition-notes.org`` and ``dev/dolfinx/porting_map.md``):
 
 - ``mesh`` is a ``dolfinx.mesh.Mesh``; the CG1 scalar/vector spaces are built
-  with ``dolfinx.fem.functionspace`` and there is no ``constrained_domain``.
+  with ``dolfinx.fem.functionspace``; ``pbc`` pairs nodes on opposite faces
+  (``finmag.util.pbc2d``) instead of using ``constrained_domain``.
 - ``integrator_backend`` defaults to ``"sundials"``, as legacy did, on both
   ``Simulation`` and ``sim_with``. Task 20 ported and validated the native
   Sundials/CVODE extension on DOLFINx and restored ``llg_integrator``'s own
@@ -74,6 +75,7 @@ from finmag.sim import sim_relax
 from finmag.sim.hysteresis import hysteresis as _hysteresis
 from finmag.sim.hysteresis import hysteresis_loop as _hysteresis_loop
 from finmag.util.fileio import Tablewriter, FieldSaver
+from finmag.util.pbc2d import PeriodicBoundary1D, PeriodicBoundary2D
 from finmag.scheduler import scheduler
 
 log = logging.getLogger(name="finmag")
@@ -157,10 +159,17 @@ class Simulation(object):
             extension is not built) or ``'scipy'`` (the always-available
             ported driver, a fully supported explicit opt-in)
 
-          pbc : periodic boundaries are deferred (only ``None`` is supported)
+          pbc : ``'1d'`` for periodic boundaries along x, ``'2d'`` for x and y.
+            Opposite faces of the mesh must have the same nodes, as in a box
+            mesh. The nodes on the far faces take the values of the near ones.
+            ``m``, ``dmdt`` and effective fields leave them out, as in legacy
+            finmag: column ``i`` of ``m.reshape((3, -1))`` belongs to node
+            ``pbc.nodes[i]`` of the mesh. Files and ``m_field`` have all nodes.
+            The demag must be tiled to match, with ``MacroGeometry(nx, ny)``.
         """
-        if pbc is not None:
-            _deferred("pbc", "periodic boundary conditions ('1d'/'2d')")
+        if pbc not in (None, "1d", "2d"):
+            raise ValueError(
+                "pbc must be None, '1d' or '2d', got {!r}.".format(pbc))
         if parallel:
             _deferred(
                 "parallel",
@@ -182,6 +191,9 @@ class Simulation(object):
         # backend, it never selects one. [Claude Opus 4.8]
         self.driver = integrator_backend
         self.pbc = None
+        if pbc is not None:
+            self.pbc = (PeriodicBoundary1D if pbc == "1d"
+                        else PeriodicBoundary2D)(mesh)
         self._integrator = None
 
         # Output / scheduling state (Task 12). The table writer is created
@@ -223,9 +235,12 @@ class Simulation(object):
         log.info("Creating Sim object name='{}', instance_id={}.".format(
             self.name, self.instance_id))
 
-        # CG1 scalar / three-component vector spaces (no constrained_domain).
+        # CG1 scalar / three-component vector spaces.
         self.S1 = fem.functionspace(mesh, ("Lagrange", 1))
         self.S3 = fem.functionspace(mesh, ("Lagrange", 1, (3,)))
+        if self.pbc is not None:
+            self.pbc.constrain(self.S1)
+            self.pbc.constrain(self.S3)
 
         if kernel == "llg":
             self.llg = LLG(
@@ -356,7 +371,7 @@ class Simulation(object):
 
     def __get_m(self):
         """The unit magnetisation as a component-blocked ``xxx`` array."""
-        return self.llg._m_field.get_ordered_numpy_array_xxx()
+        return self.llg._m_field.get_distinct_numpy_array_xxx()
 
     def set_m(self, value, normalise=True, **kwargs):
         """Set the magnetisation (normalised to unit length by default).
@@ -395,7 +410,7 @@ class Simulation(object):
     @property
     def dmdt(self):
         """dm/dt for all nodes as a component-blocked ``xxx`` array."""
-        return self.llg._dmdt.get_ordered_numpy_array_xxx()
+        return self.llg._dmdt.get_distinct_numpy_array_xxx()
 
     @property
     def dmdt_max(self):
@@ -1147,6 +1162,9 @@ def sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1,
     same nodes on opposite faces of the mesh, as in a box mesh, and is refused
     if they differ; a pitch of ``extent * (1 + 1e-6)`` then gives an effectively
     continuous film. Overlapping tiles are refused.
+
+    With ``pbc`` (see :class:`Simulation`) the magnetisation itself is periodic.
+    The demag then needs tiles, ``nx`` and ``ny``.
     """
     sim = sim_class(mesh, Ms, unit_length=unit_length,
                     integrator_backend=integrator_backend, name=name, pbc=pbc)

@@ -24,7 +24,7 @@ from dolfinx import fem
 from mpi4py import MPI
 from ufl import dx, inner
 
-from finmag.field import Field, associated_scalar_space
+from finmag.field import Field, associated_scalar_space, nodal_average
 
 from .energy_base import (
     _assemble_scalar,
@@ -107,20 +107,15 @@ class Zeeman:
 
         Public field-array surface (Task 31): the external field stored in
         ``self.H`` is returned in the legacy component-blocked, owned-vertex
-        ordering (identical to ``self.H.get_ordered_numpy_array_xxx()``); the
+        ordering (identical to ``self.H.get_distinct_numpy_array_xxx()``); the
         raw backend-order dofs remain available via ``self.H.as_array()``.
         The whole time/dipolar Zeeman family inherits this method.
         """
-        return self.H.get_ordered_numpy_array_xxx()
+        return self.H.get_distinct_numpy_array_xxx()
 
     def average_field(self):
         """Collectively return the legacy arithmetic nodal field average."""
-        values = self.H.as_array().reshape((-1, self.m.value_dim()))
-        local_sum = np.sum(values, axis=0)
-        global_sum = np.zeros_like(local_sum)
-        self.m.mesh().comm.Allreduce(local_sum, global_sum, op=MPI.SUM)
-        global_count = self.m.mesh().comm.allreduce(values.shape[0], op=MPI.SUM)
-        return global_sum / global_count
+        return nodal_average(self.m.functionspace, self.H.as_array())
 
     def compute_energy(self, dx=dx):
         """Collectively integrate Zeeman energy over the supplied measure."""

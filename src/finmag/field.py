@@ -12,6 +12,8 @@ from dolfinx import fem, geometry, io, la
 from mpi4py import MPI
 from ufl import dx
 
+from finmag.util.pbc2d import seam_of
+
 
 # On-disk format tag for the single-file HDF5 Field checkpoint written by
 # ``Field.save_hdf5`` / read by ``Field.from_hdf5``. Bumped only on an
@@ -48,7 +50,11 @@ def associated_scalar_space(functionspace):
         raise NotImplementedError(
             "associated_scalar_space does not support tensor-valued sub-elements"
         )
-    return fem.functionspace(functionspace.mesh, scalar_element)
+    scalar_space = fem.functionspace(functionspace.mesh, scalar_element)
+    seam = seam_of(functionspace)
+    if seam is not None:
+        seam.boundary.constrain(scalar_space)
+    return scalar_space
 
 
 class Field:
@@ -126,7 +132,7 @@ class Field:
     def from_callable(self, func):
         """Collectively interpolate a vectorized or point-at-a-time callable."""
         self.f.interpolate(self._interpolation_callable(func))
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def from_constant(self, constant):
@@ -149,7 +155,7 @@ class Field:
             self.f.interpolate(
                 lambda x: np.repeat(constant_arr[:, None], x.shape[1], axis=1)
             )
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def from_function(self, function):
@@ -168,7 +174,7 @@ class Field:
             self.f.x.array[:owned] = function.x.array[:owned]
         else:
             self.f.interpolate(function)
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def from_field(self, field):
@@ -179,7 +185,7 @@ class Field:
             self.from_array(field.as_array())
         else:
             self.f.interpolate(field.f)
-            self.f.x.scatter_forward()
+            self._synchronise()
         return self
 
     def from_array(self, arr):
@@ -193,7 +199,7 @@ class Field:
                 )
             )
         self.f.x.array[: expected[0]] = arr
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def from_expression(self, *args, **kwargs):
@@ -247,7 +253,7 @@ class Field:
                 "-- it likely comes from a different function space".format(
                     source.shape[0], owned, owned + ghost))
         self.f.x.array[:owned] = source[:owned]
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def from_sequence(self, seq):
@@ -365,7 +371,7 @@ class Field:
         if has_zero:
             raise ValueError("cannot normalise a zero vector field value")
         values[:] /= norms[:, None]
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def normalise_dofmap(self):
@@ -375,7 +381,7 @@ class Field:
         low, high = vrange
         owned = self._owned_scalar_dofs()
         self.f.x.array[:owned] = np.random.uniform(low, high, size=owned)
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def allclose(self, other, rtol=1e-7, atol=0.0):
@@ -418,14 +424,31 @@ class Field:
             return xyz
         return xyz.reshape((-1, self.value_dim())).T.reshape(-1)
 
+    def get_distinct_numpy_array_xxx(self):
+        """The component-blocked view with one entry for each distinct node.
+
+        On a periodic space this leaves out the far faces (see
+        ``finmag.util.pbc2d``); otherwise it is ``get_ordered_numpy_array_xxx``.
+        """
+        return _drop_far_nodes(self.functionspace,
+                               self.get_ordered_numpy_array_xxx())
+
     def set_with_ordered_numpy_array(self, ordered_array):
         self.assert_is_scalar_field()
         return self.set_with_ordered_numpy_array_xyz(ordered_array)
 
     def set_with_ordered_numpy_array_xyz(self, ordered_array):
-        """Set owned values from a flat coordinate-ordered array."""
+        """Set owned values from a flat coordinate-ordered array.
+
+        On a periodic space, an array for the distinct nodes is accepted too.
+        """
         permutation = _owned_vertex_to_dof(self.functionspace)
         ordered_array = np.asarray(ordered_array, dtype=np.float64)
+        seam = seam_of(self.functionspace)
+        if seam is not None and ordered_array.shape == (
+                seam.boundary.nodes.size * self.value_dim(),):
+            ordered_array = ordered_array.reshape(
+                (-1, self.value_dim()))[seam.boundary.index].reshape(-1)
         expected = (permutation.size * self.value_dim(),)
         if ordered_array.shape != expected:
             raise ValueError(
@@ -436,7 +459,7 @@ class Field:
         self._owned_nodal_values()[permutation] = ordered_array.reshape(
             (-1, self.value_dim())
         )
-        self.f.x.scatter_forward()
+        self._synchronise()
         return self
 
     def set_with_ordered_numpy_array_xxx(self, ordered_array):
@@ -759,6 +782,13 @@ class Field:
         self.theta.x.scatter_forward()
         self.phi.x.scatter_forward()
         return self.theta, self.phi
+
+    def _synchronise(self):
+        """Refresh ghosts and, on a periodic space, the far faces."""
+        seam = seam_of(self.functionspace)
+        if seam is not None:
+            seam.copy(self._owned_nodal_values())
+        self.f.x.scatter_forward()
 
     def _owned_scalar_dofs(self):
         return owned_scalar_dofs(self.functionspace)
@@ -1163,14 +1193,33 @@ def assemble_owned(expression, functionspace):
     values are pushed out again (``scatter_forward``). Getting this wrong gives
     results that are right in serial and silently wrong on a partition
     boundary, which is why every caller must use this rather than assembling
-    inline.
+    inline. On a periodic space, paired nodes both get the sum of their
+    values.
     """
     compiled = (expression if isinstance(expression, fem.Form)
                 else fem.form(expression))
     vector = fem.assemble_vector(compiled)
     vector.scatter_reverse(la.InsertMode.add)
     vector.scatter_forward()
-    return vector.array[: owned_scalar_dofs(functionspace)].copy()
+    owned = vector.array[: owned_scalar_dofs(functionspace)].copy()
+    seam = seam_of(functionspace)
+    if seam is not None:
+        seam.add(owned.reshape((-1, functionspace.dofmap.index_map_bs)))
+    return owned
+
+
+def nodal_average(functionspace, values):
+    """Collective arithmetic mean over nodes of a flat owned array.
+
+    Paired nodes of a periodic space count once.
+    """
+    values = values.reshape((-1, functionspace.dofmap.index_map_bs))
+    seam = seam_of(functionspace)
+    if seam is not None:
+        values = np.delete(values, seam.far, axis=0)
+    comm = functionspace.mesh.comm
+    total = comm.allreduce(np.sum(values, axis=0), op=MPI.SUM)
+    return total / comm.allreduce(values.shape[0], op=MPI.SUM)
 
 
 def owned_raw_to_blocked(functionspace, raw_array):
@@ -1181,7 +1230,7 @@ def owned_raw_to_blocked(functionspace, raw_array):
     an interaction's raw box/analytic assembly or ``Field.as_array()`` returns.
     The result is the legacy component-blocked, owned-vertex-coordinate-ordered
     ``xxx`` view (``[x(v0), x(v1), ..., y(v0), ..., z(v0), ...]`` over owned
-    vertices), identical to :meth:`Field.get_ordered_numpy_array_xxx`.
+    vertices), identical to :meth:`Field.get_distinct_numpy_array_xxx`.
 
     This is the single shared conversion applied at every public field-array
     boundary (each interaction's ``compute_field``); it reuses the canonical
@@ -1193,7 +1242,14 @@ def owned_raw_to_blocked(functionspace, raw_array):
     value_dim = int(np.prod(value_shape)) if value_shape else 1
     permutation = _owned_vertex_to_dof(functionspace)
     raw_array = np.asarray(raw_array, dtype=np.float64)
-    xyz = raw_array.reshape((-1, value_dim))[permutation].reshape(-1)
-    if value_dim == 1:
-        return xyz
-    return xyz.reshape((-1, value_dim)).T.reshape(-1)
+    nodal = raw_array.reshape((-1, value_dim))[permutation]
+    return _drop_far_nodes(functionspace, nodal.T.reshape(-1))
+
+
+def _drop_far_nodes(functionspace, blocked):
+    """Reduce a component-blocked array to the distinct nodes of a periodic space."""
+    seam = seam_of(functionspace)
+    if seam is None:
+        return blocked
+    components = blocked.reshape((-1, seam.boundary.length))
+    return components[:, seam.boundary.nodes].reshape(-1)
