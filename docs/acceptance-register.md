@@ -91,6 +91,7 @@ sibling filenames; that is history, not a live pointer.
 - D34 — NOTED — Same maxh produces coarser meshes than legacy netgen…
 - D35 — DECIDED — FK demag sphere tests use a frozen linux-64 mesh; mesh-sum TOL2 2e-5 (gmsh differs on osx-arm64)
 - D36 — DECIDED — P2.2a touching-tile PBC defect does not reproduce on osx-arm64; markers made platform-conditional
+- D37 — OPEN — No logfile per simulation; console and global logfile output restored
 - M1 — DROP — `nsim`/Nmag live reference generation
 - M2 — DROP — GCR demag solver
 - M3 — DEFER — Compiled `Equation`/`terms` backend
@@ -494,6 +495,16 @@ sibling filenames; that is history, not a live pointer.
 **Recommendation:** Platform-conditional markers now; finding the root cause (which may give a real P2.2a fix on Linux) is a separate later slice
 
 **Disposition:** owner decision 2026-12-22 (macOS port session): adopted as recommended; root-cause investigation deferred
+
+### D37 No logfile is written per simulation; console and global logfile output is restored
+
+**Issue:** `master` writes a `<simulation name>.log` for every `Simulation`. The port does not. It also set up no logging at all, because `finmag.sim.init` was skipped without `dolfin`, so every message below WARNING was lost
+
+**Detail:** `finmag.sim.init` runs again, without its `dolfin`, UFL and FFC level settings (`dolfin_logging_level` in `~/.finmagrc` is ignored). Differences from `master`: it runs on first use of `finmag.sim` rather than on `import finmag`; a level set before that with `finmag.set_logging_level` is kept; `--help` and abbreviated options are left to the calling script. The logfile per simulation stays absent: it exhausted the open-file limit in scripts creating many simulations (the reason `close_logfile()` exists), and `start_logging_to_file` covers the need
+
+**Recommendation:** accept
+
+**Disposition:** open, awaiting owner decision
 
 ## B. Possible full-parity exceptions
 

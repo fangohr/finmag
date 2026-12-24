@@ -31,6 +31,12 @@ the later, per-test ``monkeypatch.setattr`` simply wins for that test, and
 
 import pytest
 
+from finmag.util import configuration
+
+# Importing ``finmag.sim`` sets up logging from ``~/.finmagrc``, during test
+# collection and so before any fixture runs. Keep it away from the real one.
+configuration.CONFIGURATION_FILES = []
+
 
 @pytest.fixture(autouse=True)
 def _isolate_finmagrc(monkeypatch):
