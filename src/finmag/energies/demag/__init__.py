@@ -5,7 +5,8 @@ is ported directly to DOLFINx (Task 11b). Task 23 ports the treecode-accelerated
 FK solver (``Demag(solver='Treecode')``, :class:`~finmag.energies.demag.treecode_bem.TreecodeBEM`)
 and the periodic macro-geometry demag (:class:`~finmag.energies.demag.fk_demag_pbc.MacroGeometry`,
 via ``Demag(macrogeometry=...)``) on top of the native ``treecode_bem`` Cython
-BEM kernels. The remaining variants (``GCR`` solver, 2D ``Demag2D``) are not
+BEM kernels. ``Demag(solver='FMM')`` (:class:`~finmag.energies.demag.fmm_bem.FMMBEM`)
+is new in the port. The remaining variants (``GCR`` solver, 2D ``Demag2D``) are not
 ported and raise ``NotImplementedError`` by name. Importing this package does
 not pull legacy ``dolfin`` (the treecode kernels are imported lazily on setup).
 [Claude Opus 4.8]
@@ -15,11 +16,12 @@ import logging
 
 from .fk_demag import FKDemag
 from .fk_demag_pbc import MacroGeometry
+from .fmm_bem import FMMBEM
 from .treecode_bem import TreecodeBEM
 
 log = logging.getLogger("finmag")
 
-KNOWN_SOLVERS = {"FK": FKDemag, "Treecode": TreecodeBEM}
+KNOWN_SOLVERS = {"FK": FKDemag, "FMM": FMMBEM, "Treecode": TreecodeBEM}
 
 _DEFERRED_SOLVERS = {
     "GCR": "the Garcia-Cervera-Roma solver",
@@ -30,6 +32,8 @@ def Demag(solver="FK", *args, **kwargs):
     """Create a demag interaction.
 
     ``solver='FK'`` (default) uses the ported Fredkin-Koehler solver;
+    ``solver='FMM'`` applies its boundary matrix by a fast multipole method, for
+    meshes with thousands of boundary nodes or more;
     ``solver='Treecode'`` uses the treecode-accelerated FK solver. Pass
     ``macrogeometry=MacroGeometry(...)`` for periodic (macro-geometry) demag.
     """

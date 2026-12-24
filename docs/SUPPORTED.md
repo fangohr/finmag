@@ -35,7 +35,7 @@ sphere tests).
 ```bash
 pixi install -e dolfinx                          # solve/sync the environment
 pixi run -e dolfinx dolfinx-install-editable     # editable install of src/finmag
-pixi run -e dolfinx dolfinx-native-build         # bem_arrays.so, sundials.so, treecode
+pixi run -e dolfinx dolfinx-native-build         # bem_arrays.so, sundials.so, fmm.so, treecode
 dev/bin/verify-dolfinx-m5                        # 33 focused gates; expect 33/33
 ```
 
@@ -80,8 +80,9 @@ bit-identity with original `master` where a register row records a deviation.
   such an array, or one for all nodes.
 - Saved files, `coords_and_values()` and `get_ordered_numpy_array_*()` cover the
   whole mesh, with equal values on opposite faces.
-- The demag needs tiles that touch: pass `nx`/`ny`, or it raises `ValueError`.
-  The treecode is refused by name.
+- The demag needs tiles that touch: `Demag(solver='FMM')` uses 1001 along each
+  periodic direction by default; the dense `'FK'` needs `nx`/`ny` and raises
+  `ValueError` without them; the treecode is refused by name.
 
 **Default integrator backend is native Sundials/CVODE** (D8), matching legacy.
 `integrator_backend="scipy"` is a fully supported explicit opt-in.
@@ -130,6 +131,7 @@ readback** (a DOLFINx 0.10 absence, not a missing port).
 | `DMI`, `DMI_interfacial` | supported; `dmi_type='D2D'` raises by name (**D1**) |
 | `Zeeman`, `TimeZeeman`, `DiscreteTimeZeeman`, `OscillatingZeeman`, `TimeZeemanPython`, `DipolarField` | supported; `TimeZeemanPython` rejects a *vector-valued* `time_fun` by name (**D5**) |
 | `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default. `solver_type='LU'` (`demag_solver_type='LU'` in `sim_with`) solves the Poisson problems directly with a factorisation reused from setup: usually much faster per step and exact to round-off, but memory- and setup-heavy on solid meshes beyond ~100,000 nodes |
+| `Demag(solver='FMM')` | supported, cross-checked against the dense FK matrix; for large boundaries: time and memory grow linearly with boundary nodes. `tol` (default 1e-6) is the largest error allowed at any boundary node (all are checked, for uniform magnetisation along +z), relative to the largest boundary potential; order, `theta`, `ncrit` and `quadrature` are tuned to it at setup and logged at INFO level, or can be fixed to repeat a run. Threaded, one MPI rank only. With `macrogeometry`, tiles far from the sample share one small grid, so their number hardly affects time or memory (1001×1001 costs as much as 5×5) and `tol` does not cover them (their error is about 1e-7 or less). Also `sim_with(demag_solver='FMM')`, with those settings in `demag_solver_params` |
 | `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tiles may touch (the default) if the nodes on opposite faces of the mesh match, as in a box mesh; a mismatch raises `ValueError`. `sim_with` refuses overlapping tiles (**D17**) |
 | `ThinFilmDemag` | supported |
 | `Demag2D`, `FixedEnergyDW`, GCR | **not available** (M7, M6, M2) |
@@ -193,6 +195,7 @@ Read tolerances as *what was actually checked*, not as a general accuracy claim.
 | DMI | oracle + analytic | includes unit-length invariance |
 | Zeeman family | oracle + analytic | `DiscreteTimeZeeman` energy tracks the current field (**D3** fixed) |
 | FK demag | **oracle** | plus the analytic uniformly-magnetised-sphere check |
+| FMM demag | analytic + cross-method | `fmm_bem_test.py`: dense FK matrix, also periodic; 101×101 and 1001×1001 tiles vs the field at the centre of a square film (within 2% of its deviation from `H = -M`); closed-surface identity, uniformly magnetised sphere |
 | Periodic boundaries (`pbc=`) | legacy oracle + analytic + invariance | `util/pbc_test.py`: exchange and DMI fields and energies equal legacy's (`constrained_domain`) to 1e-10 in 2D and 3D; demag energy of a magnetisation wave converges to that of an infinite film; moving the state through the boundary moves the field and the dynamics with it |
 | Treecode / MacroGeometry demag | analytic + cross-method | 3×-tiled 20 nm cube vs a directly-meshed 60×20×20 nm bar: 0.08% in `Hx`, 0.011% in `Hz` (legacy bounds 1%/2%) |
 | Spatially varying parameters, regions | oracle + regression | |
@@ -453,7 +456,7 @@ core DOLFINx Simulation port (deferred, see dev/dolfinx/porting_map.md).
 
 Same for `parallel=True`, `sllg`/`llg_stt` kernels,
 `run_normal_modes_computation`, `get_submesh`, `render_scene`, `plot_mesh`,
-region-restricted saves/probes, non-FK `demag_solver=`, overlapping macro-geometry
+region-restricted saves/probes, `demag_solver=` other than `'FK'` or `'FMM'`, overlapping macro-geometry
 tiles, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
 and the top-level `finmag.NormalModeSimulation` /
 `finmag.normal_mode_simulation` / `example.sphere_inside_airbox` /
