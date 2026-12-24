@@ -22,6 +22,20 @@ DIAMETER, THICKNESS, MAXH = 100.0, 10.0, 2.5  # nm
 SOLVERS = {"fk": ("FK", None), "fk-lu": ("FK", "LU"), "fmm-lu": ("FMM", "LU")}
 
 
+def time_fields(demag):
+    """List that receives the seconds taken by every later demag field."""
+    compute, spent = demag.compute_field, []
+
+    def timed():
+        start = time.perf_counter()
+        field = compute()
+        spent.append(time.perf_counter() - start)
+        return field
+
+    demag.compute_field = timed
+    return spent
+
+
 def initial_state(x):
     core = x[0]**2 + x[1]**2 <= (DIAMETER / 4)**2
     return np.array([0 * x[0], 0 * x[0], np.where(core, 1.0, -1.0)])
@@ -46,15 +60,7 @@ def run(label, output, stopping_dmdt=0.1):
     demag.compute_field()
     setup = time.perf_counter() - start
 
-    compute, spent, rows = demag.compute_field, [], []
-
-    def timed():
-        start = time.perf_counter()
-        field = compute()
-        spent.append(time.perf_counter() - start)
-        return field
-
-    demag.compute_field = timed
+    compute, spent, rows = demag.compute_field, time_fields(demag), []
     sim.schedule(lambda sim: rows.append([sim.t, *sim.m_average, sim.total_energy()]),
                  every=2e-12)
     sim.schedule(lambda sim: print("{}: {:.1f} ns after {:.0f} s".format(
@@ -76,8 +82,12 @@ def run(label, output, stopping_dmdt=0.1):
 
 
 INK, MUTED, GRID = "#191919", "#666666", "#e4e4e4"
-BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
-NAMES = {"fk": "Dense, Krylov\n(default)", "fk-lu": "Dense, LU", "fmm-lu": "FMM, LU"}
+BLUE, ORANGE = "#257de0", "#f47230"
+STYLE = {
+    "font.size": 10, "text.color": INK, "axes.labelcolor": MUTED,
+    "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "axes.titlesize": 11, "axes.titlelocation": "left", "axes.axisbelow": True}
 
 
 def render(x, m, size=(1200, 700)):
@@ -181,11 +191,7 @@ def plot(output):
     a, b = dense["rows"][:n], fmm["rows"][:n]
     ns = 1e9 * a[:, 0]
 
-    plt.rcParams.update({
-        "font.size": 10, "text.color": INK, "axes.labelcolor": MUTED,
-        "xtick.color": MUTED, "ytick.color": MUTED, "axes.edgecolor": GRID,
-        "axes.spines.top": False, "axes.spines.right": False,
-        "axes.titlesize": 11, "axes.titlelocation": "left", "axes.axisbelow": True})
+    plt.rcParams.update(STYLE)
     figure = plt.figure(figsize=(12, 8.2), dpi=130)
     grid = figure.add_gridspec(2, 6, height_ratios=(1, 1), hspace=0.3, wspace=1.3,
                                left=0.07, right=0.97, top=0.95, bottom=0.07)
@@ -206,8 +212,8 @@ def plot(output):
 
     every = max(1, n // 22)
     for column, index, scale, title in (
-            (slice(0, 2), 3, 1, "Average $m_z$"),
-            (slice(2, 4), 4, 1e18, "Total energy (10$^{-18}$ J), from 0.03 ns")):
+            (slice(0, 3), 3, 1, "Average $m_z$"),
+            (slice(3, 6), 4, 1e18, "Total energy (10$^{-18}$ J), from 0.03 ns")):
         axes = figure.add_subplot(grid[1, column])
         axes.plot(ns, scale * a[:, index], color=BLUE, lw=2, label="Dense matrix")
         axes.plot(ns[::every], scale * b[::every, index], "o", color=ORANGE, ms=6,
@@ -219,25 +225,10 @@ def plot(output):
         axes.grid(color=GRID, lw=0.8)
         axes.legend(frameon=False)
 
-    axes = figure.add_subplot(grid[1, 4:])
-    keys = list(SOLVERS)
-    demag = np.array([info[k]["demag_s"] for k in keys])
-    other = np.array([info[k]["run_s"] for k in keys]) - demag
-    axes.bar(range(3), demag, 0.4, color=AQUA, edgecolor="white", lw=1.5, label="Demag field")
-    axes.bar(range(3), other, 0.4, bottom=demag, color="#b9b9b9", edgecolor="white",
-             lw=1.5, label="Everything else")
-    for i, total in enumerate(demag + other):
-        axes.annotate("{:.0f} s".format(total), (i, total), (0, 4),
-                      textcoords="offset points", ha="center")
-    axes.set_xticks(range(3), [NAMES[k] for k in keys])
-    axes.set_title("Time to relax (s)")
-    axes.set_ylim(0, 1.3 * (demag + other).max())
-    axes.grid(axis="y", color=GRID, lw=0.8)
-    axes.legend(frameon=False, loc="upper right")
     figure.savefig(Path(output) / "skyrmion.png")
 
     reference = dense["m"]
-    for k in keys:
+    for k in SOLVERS:
         r = runs[k]
         dm = np.linalg.norm(r["m"] - reference, axis=0).max()
         dh = np.linalg.norm(r["field"] - dense["field"], axis=0).max() / MS
