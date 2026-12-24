@@ -14,7 +14,9 @@ In 2026, Hans started at attempt to update these dependencies in (see https://gi
 
 - tag `sr1` (2026-07-28): a snapshot on the dolfinx-parity branch, at the point where we declared "Support Release 1", i.e. the first subset of finmag we are willing to call supported. That subset is written down in [docs/SUPPORTED.md](docs/SUPPORTED.md). This is a snapshot on the branch, not the end of it. (commit e228e5f3eb38d13e793674d300f28f05cc790f6f)
 
-- tag `dolfinx` (does not exist yet) marks the end of [dolfinx-parity branch #52](https://github.com/fangohr/finmag/pull/52) in which the dolfinx-port is modified and extend to match the functionality and structure of the original master(python2) as close as possible. We will only create it when that branch is merged into main.
+- tag `dolfinx` (2026-07-30) marks the merge into `main` of [dolfinx-parity branch #52](https://github.com/fangohr/finmag/pull/52), in which the dolfinx-port is modified and extended to match the functionality and structure of the original master(python2) as closely as possible. Work since then continues on `main`. (commit 7b5f9813c5cd78b55cc08c846951c50b971d3916)
+
+On `main`, everything runs on DOLFINx: the pixi workspace has a single environment, the DOLFINx one, so plain `pixi run …` is all you need. The FEniCS-2019 environment has been removed from `main`; to use it, check out the `python3` tag. Master code that is not ported yet is still in the source tree unchanged; it needs the old dolfin and cannot run on `main` (see [docs/SUPPORTED.md](docs/SUPPORTED.md)).
 
 ## Limitations of dolfinx port
 
@@ -50,7 +52,7 @@ Milestones (the project's verification ladder):
 
 - M4 — proved DOLFINx viability: frozen early gate over the dev/dolfinx prototypes (env versions, import, smoke, prototype pytest, example + restart example).
 
-- M5 — proves the whole port: the 33-gate aggregate (editable install, native build, provenance, every focused src test gate incl. MPI probes, comparison suite, core Sundials smoke, fast examples).
+- M5 — proves the whole port: the 32-gate aggregate (editable install, native build, provenance, every focused src test gate incl. MPI probes, comparison suite, core Sundials smoke, fast examples).
 
 
 ## Use of agents
@@ -60,11 +62,11 @@ In the transition, CODEX and Claude Code was used. Generally, all committed code
 
 ## Workflows
 
-Current workflows on the branch:
+Current workflows on `main`:
 
-- test-fast.yml (push/PR, ~13 min) — the 33-gate M5 aggregate (dev/bin/verify-dolfinx-m5); the everyday green gate. Formerly dolfinx-m5.yml.
+- test-fast.yml (push/PR, ~13 min) — the 32-gate M5 aggregate (dev/bin/verify-dolfinx-m5); the everyday green gate. Formerly dolfinx-m5.yml.
 
-- test-macos.yml (pull requests, pushes to main, on demand) — the same 33-gate aggregate on an Apple Silicon (osx-arm64) runner. Not a required check.
+- test-macos.yml (pull requests, pushes to main, on demand) — the same 32-gate aggregate on an Apple Silicon (osx-arm64) runner. Not a required check.
 
 - test-python.yml (weekly, and on demand) — a full sweep of the src/finmag suite, which has to come back with failed=0 and errors=0.
 
@@ -74,7 +76,7 @@ Current workflows on the branch:
 
 - docker-smoke.yml, docker-image.yml — dormant, dispatch-only relics from the python2 era (a Docker pytest smoke, and a pull of the old images).
 
-Two caveats. GitHub only fires scheduled and manually dispatched workflows from the default branch, so test-python and test-slow do not actually run while we sit on dolfinx-parity — they are inert until this branch is merged into main, and we run their equivalents locally in the meantime. And test-slow does not fit on a hosted runner anyway: those stop after 6 hours, while the full example lane currently needs some 10-13 hours (see [docs/performance.md](docs/performance.md)).
+Two caveats. Scheduled workflows run only on the default branch, `main`, so the weekly test-python sweep always tests `main`; test-python and test-slow can also be started by hand on any branch, because their workflow files are on `main`. test-macos runs on pull requests, on manual dispatch, and on pushes to `main` only. And test-slow does not fit on a hosted runner anyway: those stop after 6 hours, while the full example lane currently needs some 10-13 hours (see [docs/performance.md](docs/performance.md)).
 
 The older python3-m1/m2/m3.yml and python3-core-suite.yml workflows were deleted in July 2026, and workflow.yml became docker-smoke.yml.
 
