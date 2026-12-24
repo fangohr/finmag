@@ -117,7 +117,7 @@ readback** (a DOLFINx 0.10 absence, not a missing port).
 | `DMI`, `DMI_interfacial` | supported; `dmi_type='D2D'` raises by name (**D1**) |
 | `Zeeman`, `TimeZeeman`, `DiscreteTimeZeeman`, `OscillatingZeeman`, `TimeZeemanPython`, `DipolarField` | supported; `TimeZeemanPython` rejects a *vector-valued* `time_fun` by name (**D5**) |
 | `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default. `solver_type='LU'` (`demag_solver_type='LU'` in `sim_with`) solves the Poisson problems directly with a factorisation reused from setup: usually much faster per step and exact to round-off, but memory- and setup-heavy on solid meshes beyond ~100,000 nodes |
-| `Demag(solver='FMM')` | supported, cross-checked against the dense FK matrix; for large boundaries: time and memory grow linearly with boundary nodes. `tol` (default 1e-5) is the error allowed in the boundary potential; order, `theta` and `ncrit` are tuned to it at setup, or can be fixed. Threaded, one MPI rank only, no `macrogeometry`; add it with `sim.add(...)`, `sim_with(demag_solver=)` still takes only `'FK'` |
+| `Demag(solver='FMM')` | supported, cross-checked against the dense FK matrix; for large boundaries: time and memory grow linearly with boundary nodes. `tol` (default 1e-6) is the largest error allowed at any boundary node (all are checked, for uniform magnetisation along +z), relative to the largest boundary potential; order, `theta`, `ncrit` and `quadrature` are tuned to it at setup and logged at INFO level, or can be fixed to repeat a run. Threaded, one MPI rank only, no `macrogeometry`. Also `sim_with(demag_solver='FMM')`, with those settings in `demag_solver_params` |
 | `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tile **pitch must be strictly larger than the mesh extent** (**D17**) |
 | `ThinFilmDemag` | supported |
 | `Demag2D`, `FixedEnergyDW`, GCR | **not available** (M7, M6, M2) |
@@ -443,7 +443,7 @@ core DOLFINx Simulation port (deferred, see dev/dolfinx/porting_map.md).
 
 Same for `pbc=`, `parallel=True`, `sllg`/`llg_stt` kernels,
 `run_normal_modes_computation`, `get_submesh`, `render_scene`, `plot_mesh`,
-region-restricted saves/probes, non-FK `demag_solver=`, touching macro-geometry
+region-restricted saves/probes, `demag_solver=` other than `'FK'` or `'FMM'`, touching macro-geometry
 pitch, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
 and the top-level `finmag.NormalModeSimulation` /
 `finmag.normal_mode_simulation` / `example.sphere_inside_airbox` /

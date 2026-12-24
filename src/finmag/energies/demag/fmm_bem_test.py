@@ -1,4 +1,6 @@
 """``Demag(solver='FMM')`` against the dense Lindholm boundary matrix."""
+import logging
+
 import dolfinx.fem as fem
 import dolfinx.mesh as dm
 import numpy as np
@@ -61,14 +63,36 @@ def test_error_falls_with_order_up_to_twelve(boundary):
 
 
 @pytest.mark.parametrize("tol", [1e-3, 1e-5, 1e-7])
-def test_tuned_operator_meets_its_tolerance(boundary, tol):
+def test_tuned_operator_meets_its_tolerance_at_the_worst_node(boundary, tol):
+    """``tol`` bounds the largest error, not an average that hides bad nodes."""
     from finmag.energies.demag.fmm_bem import tune
 
     x, triangles, diagonal, B = boundary
     operator, info = tune(x, triangles, diagonal, tol)
-    # another potential, at every node rather than at the tuning samples
-    u = np.cos(x[:, 0] / 12) + x[:, 1] / 30
-    assert _error(operator(u), B @ u) < 3 * tol, info
+    # two of these potentials are not the one it was tuned on
+    for u in (np.cos(x[:, 0] / 12) + x[:, 1] / 30, x[:, 0] - x[:, 0].mean(),
+              x[:, 2] - x[:, 2].mean()):
+        exact = B @ u
+        worst = np.abs(operator(u) - exact).max() / np.abs(exact).max()
+        assert worst < 2 * tol, info
+
+
+def test_reference_for_large_meshes_agrees_with_exact_sums(boundary):
+    """Above ``exact_limit`` nodes, tuning compares with an order-12 FMM."""
+    from finmag.energies.demag.fmm_bem import _reference, tune
+
+    x, triangles, diagonal, B = boundary
+    u = x[:, 2] - x[:, 2].mean()
+    triangles = triangles.astype(np.int32)
+    exact, no_error = _reference(x, triangles, diagonal, u, exact_limit=len(x))
+    assert no_error == 0 and _error(exact, B @ u) < 1e-12
+    values, bound = _reference(x, triangles, diagonal, u, exact_limit=0)
+    assert 0 < bound < 1e-8
+    assert np.abs(values - exact).max() / np.abs(exact).max() < 2 * bound
+    operator, info = tune(x, triangles, diagonal, 1e-6, exact_limit=0)
+    assert np.abs(operator(u) - exact).max() / np.abs(exact).max() < 1e-6, info
+    with pytest.raises(ValueError, match="cannot reach"):
+        tune(x, triangles, diagonal, 1e-14, thetas=(0.5,))
 
 
 @pytest.mark.parametrize("solver_type", ["Krylov", "LU"])
@@ -84,8 +108,13 @@ def test_field_and_energy_match_dense_fk(cells, solver_type):
     fmm = Demag(solver="FMM", solver_type=solver_type)
     for demag in (dense, fmm):
         demag.setup(m, Ms, unit_length=1e-9)
-    assert _error(fmm.compute_field(), dense.compute_field()) < 2e-4
-    assert abs(fmm.compute_energy() / dense.compute_energy() - 1) < 1e-4
+    # in-plane magnetisation is the hardest case for the field in a film
+    for state in (None, (1, 0, 0), (0, 0, 1)):
+        if state is not None:
+            m.set(state)
+        difference = (fmm.compute_field() - dense.compute_field()).reshape(3, -1)
+        assert np.linalg.norm(difference, axis=0).max() < 1e-4 * 8.6e5
+        assert abs(fmm.compute_energy() / dense.compute_energy() - 1) < 1e-5
 
 
 def test_uniform_sphere_field_is_minus_a_third_of_ms():
@@ -107,11 +136,28 @@ def test_fixed_settings_are_used_and_reproducible(boundary):
     first, second = (_operator(boundary, **settings) for _ in range(2))
     assert np.abs(first(u) - second(u)).max() < 1e-13
 
-    demag = Demag(solver="FMM", **settings)
-    mesh = _box((4, 4, 4), (10, 10, 10))
-    demag.setup(Field(fem.functionspace(mesh, ("Lagrange", 1, (3,))), (1, 0, 0)),
-                Field(fem.functionspace(mesh, ("DG", 0)), 8.6e5), 1e-9)
-    assert demag.settings == settings
+
+@pytest.mark.parametrize("given", [{}, {"order": 5}])
+def test_settings_in_use_are_logged_and_reproduce_the_run(given, caplog):
+    """The log line and ``settings`` are complete: every value that affects the
+    result, including defaults, in a form that can be passed back."""
+    mesh = _box((6, 6, 6), (15, 15, 15))
+    m = Field(fem.functionspace(mesh, ("Lagrange", 1, (3,))), (1, 0, 1), normalised=True)
+    Ms = Field(fem.functionspace(mesh, ("DG", 0)), 8.6e5)
+    with caplog.at_level(logging.INFO, logger="finmag"):
+        demag = Demag(solver="FMM", solver_type="LU", **given)
+        demag.setup(m, Ms, 1e-9)
+
+    line, = [r for r in caplog.messages if r.startswith("FMM demag")]
+    assert set(demag.settings) == {"order", "theta", "ncrit", "quadrature"}
+    for name, value in demag.settings.items():
+        assert "{}={}".format(name, value) in line
+    assert ("tuned" in line) == (not given)
+
+    again = Demag(solver="FMM", solver_type="LU", **demag.settings)
+    again.setup(m, Ms, 1e-9)
+    assert again.settings == demag.settings
+    assert _error(again.compute_field(), demag.compute_field()) < 1e-12
 
 
 def test_unsupported_requests_are_refused_by_name(boundary):
@@ -136,3 +182,26 @@ def test_more_than_one_mpi_rank_is_refused():
     demag.domain = Mesh()
     with pytest.raises(NotImplementedError, match="MPI"):
         demag._setup_bem(None, None, None)
+
+
+def test_sim_with_builds_an_fmm_simulation():
+    import finmag
+
+    def simulation(**demag):
+        return finmag.sim_with(
+            _box((6, 6, 6), (15, 15, 15)), Ms=8.6e5, m_init=(1, 0, 1), alpha=1.0,
+            unit_length=1e-9, A=13e-12, name="fmm_sim_with", **demag)
+
+    dense = simulation(demag_solver_type="LU")
+    fmm = simulation(demag_solver="FMM", demag_solver_type="LU")
+    fixed = simulation(demag_solver="FMM", demag_solver_params={
+        "order": 9, "theta": 0.4, "phi_1": {"relative_tolerance": 1e-9}})
+    demag = fixed.get_interaction("Demag")
+    assert (demag.settings["order"], demag.settings["theta"]) == (9, 0.4)
+    assert demag.parameters["phi_1"]["relative_tolerance"] == 1e-9
+    assert "order" not in demag.parameters
+    for sim in (dense, fmm):
+        sim.run_until(5e-12)
+    assert np.abs(fmm.m - dense.m).max() < 1e-4
+    with pytest.raises(NotImplementedError, match="macrogeometry"):
+        simulation(demag_solver="FMM", nx=3, spacing_x=16.0)

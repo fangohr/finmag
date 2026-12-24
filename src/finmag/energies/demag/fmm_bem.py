@@ -77,8 +77,8 @@ class BoundaryOperator(object):
     ``order`` is the expansion order, ``theta`` the opening angle (clusters
     interact by expansion if the sum of their radii is below ``theta`` times
     their distance), ``ncrit`` the most triangles or nodes in a leaf, and
-    ``quadrature`` the points per triangle direction (4 points per triangle
-    are enough up to order 8).
+    ``quadrature`` the points per triangle direction (by default 4 points per
+    triangle up to order 9, then 9).
     """
 
     def __init__(self, coords, triangles, diagonal, order=8, theta=0.5,
@@ -92,7 +92,10 @@ class BoundaryOperator(object):
             raise ValueError("FMM ncrit must be at least 1")
         x, diagonal = _doubles(coords), _doubles(diagonal)
         triangles = np.ascontiguousarray(triangles, dtype=np.int32)
-        points, weights = _triangle_rule(quadrature or (2 if order <= 8 else 4))
+        quadrature = quadrature or (2 if order <= 9 else 3)
+        points, weights = _triangle_rule(quadrature)
+        self.settings = dict(order=order, theta=theta, ncrit=ncrit,
+                             quadrature=quadrature)
         self.size = len(x)
         self._handle = self._lib.fmm_new(
             len(x), _pointer(x), len(triangles), _pointer(triangles),
@@ -115,6 +118,7 @@ class BoundaryOperator(object):
         """Change the order, keeping the tree and the near field."""
         self._check_order(order)
         self._lib.fmm_set_order(self._handle, order)
+        self.settings["order"] = order
         return self
 
     @property
@@ -126,89 +130,109 @@ class BoundaryOperator(object):
             self._lib.fmm_free(self._handle)
 
 
-def tune(coords, triangles, diagonal, tol, samples=200,
-         thetas=(0.4, 0.5, 0.6, 0.7), ncrits=(16, 32, 128, 256)):
-    """Fastest :class:`BoundaryOperator` with a measured error below ``tol``.
+def _reference(x, triangles, diagonal, u, exact_limit):
+    """``B @ u`` at every node, and a bound on its relative error.
 
-    The relative error is measured against exact Lindholm sums at ``samples``
-    nodes, for a smooth test potential. For each ``theta`` the lowest
-    sufficient order is found at ``ncrit=64``; the two fastest are then timed
-    over ``ncrits``. Returns the operator and a dict of its settings, error
-    and time in ms.
+    Exact sums cost nodes times triangles. Above ``exact_limit`` nodes an
+    order-12 FMM is used, with its error measured by exact sums at 1000 nodes.
     """
     lib = _load()
+
+    def exact(nodes):
+        values = np.empty(len(nodes))
+        lib.fmm_exact(len(nodes), _pointer(nodes), _pointer(x), len(triangles),
+                      _pointer(triangles), _pointer(diagonal), _pointer(u),
+                      _pointer(values))
+        return values
+
+    n = len(x)
+    if n <= exact_limit:
+        return exact(np.arange(n, dtype=np.int32)), 0.0
+    values = BoundaryOperator(x, triangles, diagonal, order=lib.fmm_max_order(),
+                              theta=0.3, ncrit=64)(u)
+    nodes = np.random.default_rng(0).choice(
+        n, min(1000, n), replace=False).astype(np.int32)
+    return values, np.abs(values[nodes] - exact(nodes)).max() / np.abs(values).max()
+
+
+def tune(coords, triangles, diagonal, tol, thetas=(0.3, 0.4, 0.5, 0.6),
+         ncrits=(32, 128), exact_limit=10000):
+    """Fastest :class:`BoundaryOperator` with a measured error below ``tol``.
+
+    The error is the largest at any node, relative to the largest potential,
+    for uniform magnetisation along +z, whose ``phi_1`` is ``Ms * z`` plus a
+    constant. See :func:`_reference` for what it is measured against. For each
+    ``theta`` the lowest sufficient order is found at ``ncrit=64``; the two
+    fastest are then timed over ``ncrits``. Returns the operator and a dict of
+    its settings with the ``error`` and the time in ``ms``.
+    """
     x, diagonal = _doubles(coords), _doubles(diagonal)
     triangles = np.ascontiguousarray(triangles, dtype=np.int32)
-    c = (x - x.mean(0)) / np.abs(x - x.mean(0)).max()
-    u = np.sin(2 * c[:, 0] + 0.3) + c[:, 1] * c[:, 2] + 0.5 * c[:, 2]
-    nodes = np.random.default_rng(0).choice(
-        len(x), min(samples, len(x)), replace=False).astype(np.int32)
-    exact = np.empty(len(nodes))
-    lib.fmm_exact(len(nodes), _pointer(nodes), _pointer(x), len(triangles),
-                  _pointer(triangles), _pointer(diagonal), _pointer(u),
-                  _pointer(exact))
+    u = x[:, 2] - x[:, 2].mean()
+    reference, reference_error = _reference(x, triangles, diagonal, u, exact_limit)
+    largest = np.abs(reference).max()
+    found, errors, best = [], [], None
 
-    def error(operator):
-        return (np.linalg.norm(operator(u)[nodes] - exact)
-                / np.linalg.norm(exact))
-
-    def milliseconds(operator):
+    def accept(operator):
+        """Time ``operator`` if it meets ``tol``, keeping only the fastest: each
+        one can hold gigabytes."""
+        nonlocal best
+        err = np.abs(operator(u) - reference).max() / largest + reference_error
+        errors.append(err)
+        if err > tol:
+            return False
         times = []
         for _ in range(7):
             start = time.perf_counter()
             operator(u)
             times.append(time.perf_counter() - start)
-        return 1e3 * min(times)
-
-    def candidate(operator, err, **settings):
-        return milliseconds(operator), err, settings, operator
+        info = dict(operator.settings, error=float(err), ms=1e3 * min(times))
+        found.append(info)
+        if best is None or info["ms"] < best[1]["ms"]:
+            best = operator, info
+        return True
 
     def lowest_order(theta):
-        for quadrature, orders in ((2, range(2, 9)),
-                                   (4, range(9, lib.fmm_max_order() + 1))):
-            settings = dict(theta=theta, ncrit=64, quadrature=quadrature)
-            operator = BoundaryOperator(x, triangles, diagonal, order=2, **settings)
-            for order in orders:
-                err = error(operator.set_order(order))
-                closest.append(err)
-                if err <= tol:
-                    return candidate(operator, err, order=order, **settings)
-        return None
+        top = _load().fmm_max_order() + 1
+        for quadrature, orders in ((2, range(2, 10)), (3, range(9, top))):
+            operator = BoundaryOperator(x, triangles, diagonal, order=2, theta=theta,
+                                        ncrit=64, quadrature=quadrature)
+            if any(accept(operator.set_order(order)) for order in orders):
+                return
 
-    closest = []
-    found = [c for c in map(lowest_order, thetas) if c is not None]
-    if not found:
+    for theta in thetas:
+        lowest_order(theta)
+    if best is None:
         raise ValueError(
             "The FMM cannot reach tol={:g} on this mesh; the best error was "
-            "{:.1e}. Use a larger tol, or solver='FK'.".format(tol, min(closest)))
-    found.sort(key=lambda c: c[0])
-    for _, _, settings, _ in found[:2]:
+            "{:.1e}. Use a larger tol, or solver='FK'.".format(tol, min(errors)))
+    for info in sorted(found, key=lambda info: info["ms"])[:2]:
         for ncrit in ncrits:
-            settings = dict(settings, ncrit=ncrit)
-            operator = BoundaryOperator(x, triangles, diagonal, **settings)
-            err = error(operator)
-            if err <= tol:
-                found.append(candidate(operator, err, **settings))
-    ms, err, settings, operator = min(found, key=lambda c: c[0])
-    return operator, dict(settings, error=err, ms=ms)
+            accept(BoundaryOperator(
+                x, triangles, diagonal, order=info["order"], theta=info["theta"],
+                ncrit=ncrit, quadrature=info["quadrature"]))
+    return best
 
 
 class FMMBEM(FKDemag):
     """Fredkin-Koehler demag with an FMM in place of the dense matrix.
 
-    ``tol`` is the relative error allowed in the boundary potential. Order,
-    ``theta`` and ``ncrit`` are chosen for the mesh and machine at setup, as the
-    fastest settings that meet it. The choice depends on timings, so it can
-    differ between runs, within ``tol``. Pass any of ``order`` (2 to 12),
-    ``theta`` or ``ncrit`` to use fixed settings instead; ``tol`` is then
-    ignored. ``settings`` holds the ones in use after setup.
+    ``tol`` is the largest error allowed at any boundary node, relative to the
+    largest boundary potential, for uniform magnetisation along +z; every node
+    is checked at setup. The field error can be larger, because the field is a
+    gradient of the potential. Order, ``theta`` and ``ncrit`` are chosen for the
+    mesh and machine at setup, as the fastest settings that meet it. The choice depends on timings, so it can
+    differ between runs, within ``tol``. The settings in use are logged
+    (at INFO level) and kept in ``settings``; pass them back to repeat a run. Giving any of ``order``
+    (2 to 12), ``theta``, ``ncrit`` or ``quadrature`` turns tuning off, ignores
+    ``tol``, and uses defaults for the others.
 
     ``solver_type``, ``parameters`` and ``thin_film`` are those of ``FKDemag``;
     ``solver_type='LU'`` is usually the fastest companion.
     """
 
-    def __init__(self, tol=1e-5, order=None, theta=None, ncrit=None,
-                 name="Demag", thin_film=False, macrogeometry=None,
+    def __init__(self, tol=1e-6, order=None, theta=None, ncrit=None,
+                 quadrature=None, name="Demag", thin_film=False, macrogeometry=None,
                  solver_type=None, parameters=None):
         if macrogeometry is not None:
             raise NotImplementedError(
@@ -219,7 +243,9 @@ class FMMBEM(FKDemag):
             parameters=parameters)
         self.tol = tol
         self._fixed = {k: v for k, v in (("order", order), ("theta", theta),
-                                         ("ncrit", ncrit)) if v is not None}
+                                         ("ncrit", ncrit),
+                                         ("quadrature", quadrature))
+                       if v is not None}
         self.settings = None
 
     def _setup_bem(self, coords, cells, b2g):
@@ -231,14 +257,19 @@ class FMMBEM(FKDemag):
         self._bem = None  # no dense matrix
         diagonal = boundary_solid_angles(self.domain, self.S1, self._b2g_map)
         if self._fixed:
-            self.settings = dict(self._fixed)
+            how = "fixed by the caller"
             self._operator = BoundaryOperator(
                 coords, cells, diagonal, **self._fixed)
         else:
-            self._operator, self.settings = tune(
-                coords, cells, diagonal, self.tol)
-        logger.info("FMM demag: %d boundary nodes, %.1f MB, settings %s",
-                    len(coords), self._operator.nbytes / 1e6, self.settings)
+            self._operator, info = tune(coords, cells, diagonal, self.tol)
+            how = "tuned for tol={:g}: worst-node error {:.1e}, {:.2f} ms".format(
+                self.tol, info["error"], info["ms"])
+        self.settings = dict(self._operator.settings)
+        logger.info(
+            "FMM demag: order={order}, theta={theta}, ncrit={ncrit}, "
+            "quadrature={quadrature} ({how}); {nodes} boundary nodes, "
+            "{mb:.1f} MB".format(how=how, nodes=len(coords),
+                                 mb=self._operator.nbytes / 1e6, **self.settings))
 
     def _apply_bem(self, phi_1_boundary):
         """``phi_2|_bnd = B @ phi_1|_bnd`` by the FMM."""

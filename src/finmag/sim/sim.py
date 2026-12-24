@@ -1165,9 +1165,11 @@ def sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1,
 
     Exchange (``A``), uniaxial anisotropy (``K1`` + ``K1_axis``), Zeeman
     (``H_ext``), DMI (``D``, constant scalar, ``dmi_type='auto'``) and
-    Fredkin-Koehler demag (``demag_solver='FK'``, default) are ported. Non-FK
-    demag solvers raise ``NotImplementedError`` by name when requested; pass
-    ``demag_solver=None`` to build a demag-free simulation.
+    Fredkin-Koehler demag are ported. ``demag_solver`` is ``'FK'`` (default),
+    ``'FMM'`` for large boundaries, or ``None`` for a demag-free simulation;
+    other solvers raise ``NotImplementedError`` by name. For ``'FMM'``,
+    ``demag_solver_params`` may also hold ``tol``, ``order``, ``theta``,
+    ``ncrit`` and ``quadrature`` (see :class:`~finmag.energies.demag.fmm_bem.FMMBEM`).
 
     ``nx``, ``ny``, ``spacing_x`` and ``spacing_y`` refer to the demag
     interaction. If specified they create a "macro geometry" in which the demag
@@ -1203,11 +1205,11 @@ def sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1,
     if D is not None:
         sim.add(DMI(D))
     if demag_solver is not None:
-        if demag_solver != "FK":
+        if demag_solver not in ("FK", "FMM"):
             _deferred(
                 "sim_with(demag_solver={!r})".format(demag_solver),
-                "non-FK demag solvers (only the 'FK' Fredkin-Koehler solver "
-                "is ported)",
+                "non-FK demag solvers (only 'FK' and its fast 'FMM' variant "
+                "are available here)",
             )
         # Import lazily so plain `import finmag` and demag-free simulations
         # never pull the native BEM extension or the demag module graph.
@@ -1242,8 +1244,15 @@ def sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1,
                                           dx=spacing_x, dy=spacing_y)
             _reject_touching_macro_geometry(sim.mesh, macrogeometry)
 
-        sim.add(Demag(solver="FK", macrogeometry=macrogeometry,
-                      solver_type=demag_solver_type,
-                      parameters=demag_solver_params))
+        parameters, fmm_options = demag_solver_params, {}
+        if demag_solver == "FMM" and parameters:
+            parameters = dict(parameters)
+            fmm_options = {k: parameters.pop(k)
+                           for k in ("tol", "order", "theta", "ncrit",
+                                     "quadrature")
+                           if k in parameters}
+        sim.add(Demag(solver=demag_solver, macrogeometry=macrogeometry,
+                      solver_type=demag_solver_type, parameters=parameters,
+                      **fmm_options))
     log.debug("Successfully created simulation '{}'".format(sim.name))
     return sim
