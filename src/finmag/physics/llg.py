@@ -44,6 +44,7 @@ from dolfinx import fem
 import finmag.util.consts as consts
 from finmag.field import Field, _assemble_scalar, assemble_owned
 from finmag.physics.effective_field import EffectiveField
+from finmag.util.pbc2d import seam_of
 
 # default settings for logger 'finmag' set in __init__.py
 logger = logging.getLogger(name="finmag")
@@ -99,7 +100,7 @@ class LLG(object):
         self.Ms = 8.6e5  # A/m saturation magnetisation
         self._m_field = Field(self.S3, name="m")
         self._dmdt = Field(self.S3, name="dmdt")
-        self._pins = np.array([], dtype="int")
+        self._pins = self._pinned = np.array([], dtype="int")
 
         # Spin-transfer-torque state (Task 22). Both flags default off, exactly
         # as the legacy ``LLG.__init__`` did; ``use_slonczewski``/``use_zhangli``
@@ -133,6 +134,10 @@ class LLG(object):
             self._pins = nodes
         else:
             self._pins = np.array([], dtype="int")
+        # Pins are nodes of the mesh; the state may leave out periodic copies.
+        seam = seam_of(self.S3)
+        self._pinned = (self._pins if seam is None
+                        else np.unique(seam.boundary.index[self._pins]))
 
     def pins(self):
         return self._pins
@@ -151,7 +156,7 @@ class LLG(object):
         """
         if self._alpha_field.is_constant():
             return float(self._alpha_field.as_constant())
-        return self._alpha_field.get_ordered_numpy_array()
+        return self._alpha_field.get_distinct_numpy_array_xxx()
 
     def set_alpha(self, value):
         """Set the Gilbert damping :math:`\\alpha`.
@@ -170,7 +175,7 @@ class LLG(object):
             self._alpha_field.set(value)
         # Cache the node-ordered (xyz) array aligned with the m/H columns used
         # by ``_dmdt_numpy`` (a ``(3, N)`` component-blocked layout).
-        self._alpha_node = self._alpha_field.get_ordered_numpy_array()
+        self._alpha_node = self._alpha_field.get_distinct_numpy_array_xxx()
 
     # -- saturation magnetisation ------------------------------------------
 
@@ -195,7 +200,7 @@ class LLG(object):
     @property
     def m_numpy(self):
         """The magnetisation as a component-blocked ``xxx`` NumPy array."""
-        return self._m_field.get_ordered_numpy_array_xxx()
+        return self._m_field.get_distinct_numpy_array_xxx()
 
     @property
     def dmdt(self):
@@ -205,7 +210,7 @@ class LLG(object):
     @property
     def sundials_m(self):
         """The unit magnetisation as the ``xxx`` state vector."""
-        return self._m_field.get_ordered_numpy_array_xxx()
+        return self._m_field.get_distinct_numpy_array_xxx()
 
     @sundials_m.setter
     def sundials_m(self, value):
@@ -237,7 +242,7 @@ class LLG(object):
         ``self.m``, which raised ``RuntimeError`` -- it was broken. This port
         implements the intended ``M = Ms * m`` contract.
         """
-        m_nodes = self._m_field.get_ordered_numpy_array_xxx().reshape((3, -1))
+        m_nodes = self._m_field.get_distinct_numpy_array_xxx().reshape((3, -1))
         Ms_node = self._ms_nodal()
         return (Ms_node * m_nodes).reshape(-1)
 
@@ -317,7 +322,7 @@ class LLG(object):
         # re-conversion (the former raw->xxx round-trip would double-convert).
         self.effective_field.update(t)
 
-        m = self._m_field.get_ordered_numpy_array_xxx().reshape((3, -1))
+        m = self._m_field.get_distinct_numpy_array_xxx().reshape((3, -1))
         H = self.effective_field.H_eff.reshape((3, -1))
 
         # Spin-transfer-torque dispatch, mirroring the legacy ``solve``:
@@ -342,8 +347,8 @@ class LLG(object):
         else:
             dmdt = self._dmdt_numpy(m, H)
 
-        if self._pins.size:
-            dmdt[:, self._pins] = 0.0
+        if self._pinned.size:
+            dmdt[:, self._pinned] = 0.0
 
         dmdt = dmdt.reshape(-1)
         self._dmdt.set_with_ordered_numpy_array_xxx(dmdt)
@@ -456,8 +461,8 @@ class LLG(object):
             m.reshape((3, -1)), H.reshape((3, -1)),
             mp.reshape((3, -1)), Hp.reshape((3, -1)))
 
-        if self._pins.size:
-            jt[:, self._pins] = 0.0
+        if self._pinned.size:
+            jt[:, self._pinned] = 0.0
 
         J_mp[:] = jt.reshape(-1)
         return 0
@@ -534,7 +539,7 @@ class LLG(object):
         ms_dof = lumped / volume
         ms_field = Field(self.S1)
         ms_field.from_array(ms_dof)
-        return ms_field.get_ordered_numpy_array()
+        return ms_field.get_distinct_numpy_array_xxx()
 
     def use_slonczewski(self, J, P, d, p, Lambda=2, epsilonprime=0.0,
                         with_time_update=None):
@@ -574,7 +579,7 @@ class LLG(object):
         self._J_slon = J_field
         # Coordinate-ordered (owned-vertex) current density, mutated in place by
         # the time-update callback, matching the legacy ``self.J[:] = J_new``.
-        self.J = J_field.get_ordered_numpy_array()
+        self.J = J_field.get_distinct_numpy_array_xxx()
 
         assert 0.0 <= P <= 1.0
         self.P = P
@@ -583,7 +588,7 @@ class LLG(object):
         p_field = Field(self.S3)
         p_field.set(p)
         p_field.normalise()
-        self.p = p_field.get_ordered_numpy_array_xxx().reshape((3, -1))
+        self.p = p_field.get_distinct_numpy_array_xxx().reshape((3, -1))
         return self
 
     def use_zhangli(self, J_profile=(1e10, 0, 0), P=0.5, beta=0.01,
@@ -652,7 +657,7 @@ class LLG(object):
         h_gradm = assembled / self._nodal_volume_S3
         hg_field = Field(self.S3)
         hg_field.from_array(h_gradm)
-        return hg_field.get_ordered_numpy_array_xxx().reshape((3, -1))
+        return hg_field.get_distinct_numpy_array_xxx().reshape((3, -1))
 
     def _dmdt_slonczewski_numpy(self, m, H):
         """Slonczewski dm/dt; transcribed from ``calc_llg_slonczewski_dmdt``

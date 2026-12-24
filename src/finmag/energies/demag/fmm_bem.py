@@ -324,8 +324,12 @@ class FMMBEM(FKDemag):
     ``tol``, and uses defaults for the others.
 
     ``macrogeometry``, ``solver_type``, ``parameters`` and ``thin_film`` are those
-    of ``FKDemag``; ``solver_type='LU'`` is usually the fastest companion.
+    of ``FKDemag``; ``solver_type='LU'`` is usually the fastest companion. In a
+    simulation with periodic boundaries, the default is ``PERIODIC_TILES``
+    touching tiles along each periodic direction.
     """
+
+    PERIODIC_TILES = 1001
 
     def __init__(self, tol=1e-6, order=None, theta=None, ncrit=None,
                  quadrature=None, name="Demag", thin_film=False, macrogeometry=None,

@@ -64,10 +64,25 @@ bit-identity with original `master` where a register row records a deviation.
 
 | Surface | Notes |
 |---|---|
-| `finmag.Simulation(mesh, Ms, unit_length=1, name="unnamed", kernel="llg", integrator_backend="sundials", pbc=None, average=False, parallel=False)` | `mesh` is a `dolfinx.mesh.Mesh`. `pbc` and `parallel=True` raise by name (D19). |
+| `finmag.Simulation(mesh, Ms, unit_length=1, name="unnamed", kernel="llg", integrator_backend="sundials", pbc=None, average=False, parallel=False)` | `mesh` is a `dolfinx.mesh.Mesh`. `pbc='1d'` (along x) or `'2d'` (x and y) makes the magnetisation periodic, on one MPI rank; see below (D19). `parallel=True` raises by name. |
 | `finmag.sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1, integrator_backend="sundials", A=None, K1=None, K1_axis=None, H_ext=None, demag_solver="FK", demag_solver_type=None, nx=None, ny=None, spacing_x=None, spacing_y=None, demag_solver_params=None, D=None, name="unnamed", pbc=None, sim_class=Simulation)` | one-call construction of the common setup |
 | `finmag.example.bar()`, `barmini()`, `nanowire()` | ported; meshes built with `dolfinx.mesh.create_box` |
 | `finmag.set_logging_level(level)` | dolfin-free (`finmag.util.logging_helpers`) |
+
+**Periodic boundaries** (`pbc=`):
+
+- Opposite faces of the mesh must have the same nodes and facets, as in a box
+  mesh; otherwise `ValueError`.
+- As in legacy, `sim.m`, `sim.dmdt`, `sim.alpha`, `sim.effective_field()` and
+  `compute_field()` have one entry for each distinct node: the far faces are left
+  out. Column `i` of `sim.m.reshape((3, -1))` is node `sim.pbc.nodes[i]` of the
+  mesh. The order is that of the mesh, not legacy's dof order. `sim.set_m` takes
+  such an array, or one for all nodes.
+- Saved files, `coords_and_values()` and `get_ordered_numpy_array_*()` cover the
+  whole mesh, with equal values on opposite faces.
+- The demag needs tiles that touch: `Demag(solver='FMM')` uses 1001 along each
+  periodic direction by default; the dense `'FK'` needs `nx`/`ny` and raises
+  `ValueError` without them; the treecode is refused by name.
 
 **Default integrator backend is native Sundials/CVODE** (D8), matching legacy.
 `integrator_backend="scipy"` is a fully supported explicit opt-in.
@@ -181,6 +196,7 @@ Read tolerances as *what was actually checked*, not as a general accuracy claim.
 | Zeeman family | oracle + analytic | `DiscreteTimeZeeman` energy tracks the current field (**D3** fixed) |
 | FK demag | **oracle** | plus the analytic uniformly-magnetised-sphere check |
 | FMM demag | analytic + cross-method | `fmm_bem_test.py`: dense FK matrix, also periodic; 101×101 and 1001×1001 tiles vs the field at the centre of a square film (within 2% of its deviation from `H = -M`); closed-surface identity, uniformly magnetised sphere |
+| Periodic boundaries (`pbc=`) | legacy oracle + analytic + invariance | `util/pbc_test.py`: exchange and DMI fields and energies equal legacy's (`constrained_domain`) to 1e-10 in 2D and 3D; demag energy of a magnetisation wave converges to that of an infinite film; moving the state through the boundary moves the field and the dynamics with it |
 | Treecode / MacroGeometry demag | analytic + cross-method | 3×-tiled 20 nm cube vs a directly-meshed 60×20×20 nm bar: 0.08% in `Hx`, 0.011% in `Hz` (legacy bounds 1%/2%) |
 | Spatially varying parameters, regions | oracle + regression | |
 | Local STT (Slonczewski, Zhang-Li) | oracle + analytic + cross-backend | each mode alone; **nonlocal `LLG_STT` is absent** (M5) |
@@ -382,7 +398,6 @@ Part of the full-parity target. Not available in SR1; not dropped.
 | Normal modes, eigensolvers, ringdown, FFT/PSD | C17 |
 | Legacy NEB / path methods | C18 |
 | General MPI time stepping | C19 |
-| `Simulation(pbc='1d'/'2d')` function-space periodicity — *blocked*: no `dolfinx_mpc` in the environment, and DOLFINx 0.10 has no `constrained_domain` | **D19** |
 | Nonlocal `LLG_STT` spin-accumulation model | **M5** |
 | `DMI(dmi_type='D2D')` | **D1** |
 | `TimeZeemanPython` vector-valued `time_fun` | **D5** |
@@ -439,7 +454,7 @@ NotImplementedError: snapshot: VTK output (use save_vtk) is not part of the
 core DOLFINx Simulation port (deferred, see dev/dolfinx/porting_map.md).
 ```
 
-Same for `pbc=`, `parallel=True`, `sllg`/`llg_stt` kernels,
+Same for `parallel=True`, `sllg`/`llg_stt` kernels,
 `run_normal_modes_computation`, `get_submesh`, `render_scene`, `plot_mesh`,
 region-restricted saves/probes, `demag_solver=` other than `'FK'` or `'FMM'`, overlapping macro-geometry
 tiles, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
