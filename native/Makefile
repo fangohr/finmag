@@ -93,10 +93,13 @@ endif
 UFC_INC=$(shell if [ -f /usr/include/ufc.h ]; then echo -I/usr/include; else echo -I/usr/lib/python2.7/dist-packages/ffc/backends/ufc/; fi)
 # The directory where to place the extension modules
 MODULE_DIR = ../src/finmag/native
-# Detect the DOLFINx pixi environment (Python 3.12, no legacy DOLFIN/SUNDIALS).
-# Its prefix also contains "/.pixi/", so this must be checked before the general
-# pixi branch below. [Claude Opus 4.8]
-IS_DOLFINX_ENV := $(findstring /envs/dolfinx,$(PYTHON_PREFIX))
+# Detect a DOLFINx environment (Python 3.12, no legacy DOLFIN/SUNDIALS) by
+# whether `dolfinx` is importable, not by the environment's name: the pixi
+# DOLFINx environment is now `default` (`.pixi/envs/default`). find_spec only
+# locates the package, it does not import it. Its prefix also contains
+# "/.pixi/", so this must be checked before the general pixi branch below.
+# [Claude Opus 5.5]
+IS_DOLFINX_ENV := $(shell $(PYTHON) -c 'import importlib.util as u; print("yes" if u.find_spec("dolfinx") else "")' 2>/dev/null)
 # The first pixi probe targets import/construction and SciPy-backed stepping,
 # so build only the native paths needed for the current pixi milestone and
 # fold Sundials back in as that port becomes viable. [Codex GPT-5.4]
@@ -164,9 +167,22 @@ $(MODULE_DIR)/neb.so : $(OBJ_DIR)/src/neb/py_neb_module.o $(OBJ_DIR)/src/util/np
 # in-place and installed into the module dir. Any stale untagged .so is removed
 # first so the glob install can never pick up a wrong-ABI artifact. [Claude
 # Opus 4.8]
-$(MODULE_DIR)/treecode_bem.so: src/treecode_bem/treecode_bem_I.c  src/treecode_bem/treecode_bem_II.c src/treecode_bem/common.c src/treecode_bem/bem_pbc.c src/treecode_bem/treecode_bem_lib.pyx
+#
+# The built module links against its environment (RPATH into <prefix>/lib),
+# so it must rebuild when the environment prefix changes, as the Boost.Python
+# modules do through their per-prefix object files. A marker file in the
+# per-prefix build-temp provides that: a new prefix has no marker yet, so
+# make creates it and rebuilds the module. `--force` makes setuptools rebuild
+# too rather than trust anything it cached. Checked by
+# src/finmag/tests/test_native_build_prefix.py. [Claude Opus 5.5]
+TREECODE_PREFIX_MARKER = $(OBJ_DIR)/treecode_bem/prefix-marker
+$(TREECODE_PREFIX_MARKER):
+	mkdir -p $(dir $@)
+	echo "$(PYTHON_PREFIX)" > $@
+
+$(MODULE_DIR)/treecode_bem.so: src/treecode_bem/treecode_bem_I.c  src/treecode_bem/treecode_bem_II.c src/treecode_bem/common.c src/treecode_bem/bem_pbc.c src/treecode_bem/treecode_bem_lib.pyx $(TREECODE_PREFIX_MARKER)
 	rm -f src/treecode_bem/treecode_bem*.so $(MODULE_DIR)/treecode_bem*.so
-	cd src/treecode_bem && CFLAGS=$(TREECODE_CFLAGS) $(PYTHON) setup.py build_ext --inplace --build-temp $(abspath $(OBJ_DIR))/treecode_bem
+	cd src/treecode_bem && CFLAGS=$(TREECODE_CFLAGS) $(PYTHON) setup.py build_ext --inplace --force --build-temp $(abspath $(OBJ_DIR))/treecode_bem
 	install src/treecode_bem/treecode_bem*.so ../src/finmag/native
 	cp src/treecode_bem/treecode_bem*.so $@
 

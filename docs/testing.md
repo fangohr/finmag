@@ -1,14 +1,15 @@
 # Testing
 
-Audience: a contributor running or extending the test suite on branch
-`dolfinx-parity`. For install/setup, see [`INSTALL.md`](INSTALL.md); for
+Audience: a contributor running or extending the test suite on `main` (the
+DOLFINx port; branch `dolfinx-parity` was merged in PR #52). For install/setup, see [`INSTALL.md`](INSTALL.md); for
 where a deviation gets recorded, see
 [`acceptance-register.md`](acceptance-register.md).
 
 ## The six CI workflows
 
-All six live in `.github/workflows/`. Each installs the `dolfinx` pixi
-environment via `prefix-dev/setup-pixi`. Every focused `dolfinx-src-*` gate
+All live in `.github/workflows/`. Each pixi-based workflow installs the
+workspace's single (default) pixi environment, the DOLFINx one, via
+`prefix-dev/setup-pixi`. Every focused `dolfinx-src-*` gate
 and the aggregated `verify-dolfinx-m5` witness run against the *installed*
 package (via `dolfinx-install-editable`), not against `src/` on the
 `PYTHONPATH` — see [`INSTALL.md`](INSTALL.md) for why.
@@ -16,22 +17,25 @@ package (via `dolfinx-install-editable`), not against `src/` on the
 | Workflow | Trigger | What it runs |
 |---|---|---|
 | `test-fast.yml` | every push and pull request | `dev/bin/verify-dolfinx-m5` — the 33-gate fast witness (editable install, native build, provenance check, every focused port-gate test incl. MPI probes, the comparison suite, a core Sundials smoke, and the fast examples). ~13 min. This is the everyday green gate. |
-| `test-macos.yml` | every pull request, pushes to `main`, manual dispatch | the same `dev/bin/verify-dolfinx-m5` 33-gate witness on a `macos-15` Apple Silicon runner (`osx-arm64` pixi environment, `TMPDIR=/tmp` for OpenMPI). Not a required check. Platform-specific test decisions: register D35. |
+| `test-macos.yml` | every pull request, pushes to `main`, manual dispatch | the same `dev/bin/verify-dolfinx-m5` 33-gate witness on a `macos-15` Apple Silicon runner (`osx-arm64` platform of the pixi environment, `TMPDIR=/tmp` for OpenMPI). Not a required check. Platform-specific test decisions: register D35. |
 | `test-prototypes.yml` | every push and pull request | `dev/bin/verify-dolfinx-m4` — the frozen early-DOLFINx prototype gate (`dev/dolfinx/`), kept as a cheap historical guard. ~1.5 min. |
 | `test-python.yml` | weekly (Mondays 03:00 UTC) + manual dispatch | the full `src/finmag` + `examples` suite inventory (`dev/bin/inventory-dolfinx-suite`), gated on the summary line reading `failed=0 errors=0`. |
 | `test-slow.yml` | manual dispatch only | the heavy example lane with `FINMAG_EXAMPLE_FULL=1` — all seventeen examples at full workload. |
 | `docker-image.yml` | manual dispatch only | pulls and smoke-runs the historical `finmag/finmag` Docker Hub images (python2 era). Dormant relic, kept for manual/historical use. |
 | `docker-smoke.yml` | manual dispatch only | builds the pre-pixi Docker image and runs `pytest` inside it (formerly `workflow.yml`). Dormant relic, superseded by the six workflows above. |
 
-**Inert-until-merge-to-main caveat.** GitHub only fires `schedule` and
-`workflow_dispatch` triggers from a repository's **default branch**, which
-for this repository is `main`, not the `dolfinx-parity` branch this work
-happens on. `test-python.yml` (weekly cron + dispatch) and `test-slow.yml`
-(dispatch-only) are therefore **inert while sitting on `dolfinx-parity`** —
-they will not fire, on schedule or by hand, until this branch is merged into
-`main`. Run their local equivalents instead (below) in the meantime.
-`test-fast.yml` and `test-prototypes.yml` are unaffected: `push`/`pull_request`
-triggers fire on any branch.
+**Which branch each trigger covers.**
+
+- `schedule` runs only on the default branch, `main`: the weekly
+  `test-python.yml` sweep always tests `main`.
+- `workflow_dispatch` (manual runs) needs the workflow file on `main`, but a
+  run can then target any branch that also contains it: choose the branch
+  under "Run workflow" in the Actions tab, or use
+  `gh workflow run <file> --ref <branch>`. This is how to run `test-python.yml`
+  or `test-slow.yml` on a feature branch.
+- `push` fires on pushes to any branch for `test-fast.yml` and
+  `test-prototypes.yml`, but only on pushes to `main` for `test-macos.yml`;
+  all three also run on every pull request.
 
 `test-slow.yml` carries a `timeout-minutes: 360` — GitHub-hosted runners cap
 every job at 360 minutes (6 hours) regardless of what a workflow requests.
@@ -67,7 +71,7 @@ real before the next was attempted:
 ## The full-suite sweep and current tally
 
 `dev/bin/inventory-dolfinx-suite` (equivalently
-`pixi run -e dolfinx dolfinx-src-suite-inventory`) collects and runs
+`pixi run dolfinx-src-suite-inventory`) collects and runs
 **every** test under `src/finmag` and `examples`, including tests for
 capabilities that have not been ported yet. It takes roughly 30 minutes and
 prints one summary line starting `INVENTORY:`.
@@ -152,18 +156,18 @@ dev/bin/verify-dolfinx-m4
 # Full-suite inventory (test-python.yml equivalent, ~30 min)
 dev/bin/inventory-dolfinx-suite
 # equivalently:
-pixi run -e dolfinx dolfinx-src-suite-inventory
+pixi run dolfinx-src-suite-inventory
 
 # Heavy example lane at full workload (test-slow.yml equivalent, ~10-13 h)
-pixi run -e dolfinx dolfinx-install-editable
-pixi run -e dolfinx dolfinx-native-build
-pixi run -e dolfinx dolfinx-provenance-check
-FINMAG_EXAMPLE_FULL=1 pixi run -e dolfinx dolfinx-src-examples-pytest
+pixi run dolfinx-install-editable
+pixi run dolfinx-native-build
+pixi run dolfinx-provenance-check
+FINMAG_EXAMPLE_FULL=1 pixi run dolfinx-src-examples-pytest
 
 # Frozen legacy oracle, any command
 dev/bin/run-legacy-oracle -- pixi run --locked barmini-suite
 ```
 
 Any single focused gate can also be run directly — see the `dolfinx-src-*`
-tasks in `pixi.toml` (for example `pixi run -e dolfinx
+tasks in `pixi.toml` (for example `pixi run
 dolfinx-src-energies-pytest`).

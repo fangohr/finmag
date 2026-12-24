@@ -78,3 +78,5 @@ examples/time-dependent-applied-field/fittedresults.txt
 # not tracked output. [Claude Sonnet 5]
 src/finmag/sim/nanodisk_with_spherical_particle.h5
 src/finmag/sim/nanodisk_with_spherical_particle.xdmf
+# native/Makefile build output (per-environment object files and build markers)
+native/obj/

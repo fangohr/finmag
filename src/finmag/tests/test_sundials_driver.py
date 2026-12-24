@@ -73,7 +73,7 @@ here: imports ``finmag.tests.jacobean.domain_wall_cobalt`` -> ``import dolfin``)
 
 ``src/finmag/drivers/tests/sundials_nsteps_test.py`` (dolfin-free via
 ``finmag.example.barmini`` -> DOLFINx ``bar.py``; collects and passes
-unmodified as a sibling under ``pixi run -e dolfinx pytest``, confirmed
+unmodified as a sibling under ``pixi run pytest``, confirmed
 5 passed alongside the stiff-ODE file in the same run):
 
 | master fn                              | status                                                                   |
@@ -86,7 +86,7 @@ unmodified as a sibling under ``pixi run -e dolfinx pytest``, confirmed
 Jacobian-orientation convention; dolfin-free, collects and passes unmodified
 in spirit -- already modernised in-place by prior work with real assertions
 added and the two pathological transposed-Jacobian cases marked
-``xfail(strict=True)`` -- as a sibling under ``pixi run -e dolfinx pytest``):
+``xfail(strict=True)`` -- as a sibling under ``pixi run pytest``):
 
 | master fn                          | status                                                                             |
 |--------------------------------------|--------------------------------------------------------------------------------------|
