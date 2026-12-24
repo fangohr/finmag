@@ -29,9 +29,8 @@ recorded owner decision, not an informal note.
 **Platforms:** Linux (`linux-64`) and macOS on Apple Silicon (`osx-arm64`).
 CI runs the 33 gates on both. On macOS see the
 [macOS notes](INSTALL.md#macos-notes) (Xcode Command Line Tools; `TMPDIR`
-for MPI) and register rows **D35** (frozen sphere mesh in the FK demag
-sphere tests) and **D36** (the P2.2a periodic-demag defect does not
-reproduce on macOS).
+for MPI) and register row **D35** (frozen sphere mesh in the FK demag
+sphere tests).
 
 ```bash
 pixi install -e dolfinx                          # solve/sync the environment
@@ -117,7 +116,7 @@ readback** (a DOLFINx 0.10 absence, not a missing port).
 | `DMI`, `DMI_interfacial` | supported; `dmi_type='D2D'` raises by name (**D1**) |
 | `Zeeman`, `TimeZeeman`, `DiscreteTimeZeeman`, `OscillatingZeeman`, `TimeZeemanPython`, `DipolarField` | supported; `TimeZeemanPython` rejects a *vector-valued* `time_fun` by name (**D5**) |
 | `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default. `solver_type='LU'` (`demag_solver_type='LU'` in `sim_with`) solves the Poisson problems directly with a factorisation reused from setup: usually much faster per step and exact to round-off, but memory- and setup-heavy on solid meshes beyond ~100,000 nodes |
-| `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tile **pitch must be strictly larger than the mesh extent** (**D17**) |
+| `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tiles may touch (the default) if the nodes on opposite faces of the mesh match, as in a box mesh; a mismatch raises `ValueError`. `sim_with` refuses overlapping tiles (**D17**) |
 | `ThinFilmDemag` | supported |
 | `Demag2D`, `FixedEnergyDW`, GCR | **not available** (M7, M6, M2) |
 
@@ -387,7 +386,6 @@ Part of the full-parity target. Not available in SR1; not dropped.
 | `TimeZeemanPython` vector-valued `time_fun` | **D5** |
 | `Demag2D` | **M7** |
 | Treecode factory selector via `sim_with(demag_solver='Treecode')` | C07 |
-| Coincident-node BEM fix (touching macro-geometry tiles) | **D17** |
 | XDMF/VTK **function readback**; `Field.__add__`; region/submesh *field* output (`get_submesh`, `get_field_as_dolfin_function(region=...)`) | C04, C12 |
 | ~~`Simulation.shutdown()` / `instances_delete_all_others()` / `close_logfile()`~~ **FIXED 2026-07-28 (CI T3, `f12cf995`)** | **D24** |
 | ~~`get_field_as_dolfin_function` UFL-bool crash~~ **FIXED 2026-07-28 (CI T4, `a86fb294`)** | **D26** |
@@ -441,8 +439,8 @@ core DOLFINx Simulation port (deferred, see dev/dolfinx/porting_map.md).
 
 Same for `pbc=`, `parallel=True`, `sllg`/`llg_stt` kernels,
 `run_normal_modes_computation`, `get_submesh`, `render_scene`, `plot_mesh`,
-region-restricted saves/probes, non-FK `demag_solver=`, touching macro-geometry
-pitch, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
+region-restricted saves/probes, non-FK `demag_solver=`, overlapping macro-geometry
+tiles, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
 and the top-level `finmag.NormalModeSimulation` /
 `finmag.normal_mode_simulation` / `example.sphere_inside_airbox` /
 `example.normal_modes` attributes. `src/finmag/tests/test_deferred_surfaces.py`
