@@ -138,17 +138,20 @@ def test_fixed_settings_are_used_and_reproducible(boundary):
 
 
 @pytest.mark.parametrize("given", [{}, {"order": 5}])
-def test_settings_in_use_are_logged_and_reproduce_the_run(given, caplog):
+def test_settings_in_use_are_logged_and_reproduce_the_run(given, caplog, monkeypatch):
     """The log line and ``settings`` are complete: every value that affects the
     result, including defaults, in a form that can be passed back."""
     mesh = _box((6, 6, 6), (15, 15, 15))
     m = Field(fem.functionspace(mesh, ("Lagrange", 1, (3,))), (1, 0, 1), normalised=True)
     Ms = Field(fem.functionspace(mesh, ("DG", 0)), 8.6e5)
+    # finmag does not pass messages to the root logger. Before pytest 9.2 caplog
+    # only listens there; from 9.2 on it now sees each message twice.
+    monkeypatch.setattr(logging.getLogger("finmag"), "propagate", True)
     with caplog.at_level(logging.INFO, logger="finmag"):
         demag = Demag(solver="FMM", solver_type="LU", **given)
         demag.setup(m, Ms, 1e-9)
 
-    line, = [r for r in caplog.messages if r.startswith("FMM demag")]
+    line, = {r for r in caplog.messages if r.startswith("FMM demag")}
     assert set(demag.settings) == {"order", "theta", "ncrit", "quadrature"}
     for name, value in demag.settings.items():
         assert "{}={}".format(name, value) in line

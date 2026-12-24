@@ -6,6 +6,8 @@ from dolfinx import fem
 from mpi4py import MPI
 
 from fast_poisson import WarmKrylov
+
+pytest.importorskip("finmag", reason="the prototype CI job does not install finmag")
 from finmag.energies.demag.fk_demag import FKDemag
 from finmag.field import Field
 
