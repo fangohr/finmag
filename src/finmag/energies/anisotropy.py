@@ -2,6 +2,7 @@
 
 from aeon import timer
 from dolfinx import fem
+from mpi4py import MPI
 from ufl import inner
 
 from finmag.field import Field
@@ -29,7 +30,7 @@ class UniaxialAnisotropy(EnergyBase):
     spatially varying axis is used as given (legacy did not renormalise it).
 
     When ``K2`` is the constant ``0`` -- its default -- the quartic term is left
-    out of the energy integrand entirely. This is an internal optimisation with
+    out of the energy integrand until ``K2`` is changed. This is an internal optimisation with
     no effect on computed values: it avoids the much higher quadrature degree
     FFCx picks for a degree-8 integrand (register **P1**). A spatially varying
     ``K2`` keeps the term, even where it evaluates to zero.
@@ -90,12 +91,21 @@ class UniaxialAnisotropy(EnergyBase):
         # Testing the constant rather than the assembled values also keeps the
         # decision rank-invariant by construction -- no collective is needed,
         # where a value-based test would have to agree across ranks to avoid
-        # building different forms. K2 is only ever supplied at construction and
-        # the integrand is rebuilt by every setup(), so there is no later
-        # mutation to invalidate. [Claude Opus 5]
-        k2_is_zero = isinstance(self.K2_value, float) and self.K2_value == 0.0
-        if not k2_is_zero:
-            E_integrand -= self.K2.f * alignment**4
+        # building different forms. [Claude Opus 5]
+        #
+        # The values of K2 can change after this, so _update_integrand puts the
+        # term back once they are not all zero.
+        self._K2_term = self.K2.f * alignment**4
+        self._K2_left_out = (
+            isinstance(self.K2_value, float) and self.K2_value == 0.0)
+        if not self._K2_left_out:
+            E_integrand -= self._K2_term
 
         super().setup(E_integrand, m, Ms, unit_length)
         return self
+
+    def _update_integrand(self):
+        if self._K2_left_out and self.m.mesh().comm.allreduce(
+                bool(self.K2.f.x.array.any()), op=MPI.LOR):
+            self._K2_left_out = False
+            self._set_integrand(self.E_integrand - self._K2_term)

@@ -101,26 +101,34 @@ class EnergyBase:
         if hasattr(self, "E_density_function"):
             del self.E_density_function
 
-        self.E_integrand = E_integrand
         self.m = m
         self.Ms = Ms
         self.unit_length = unit_length
         self.dim = m.mesh_dim()
         self.S1 = associated_scalar_space(m.functionspace)
 
-        scalar_test = TestFunction(self.S1)
-        vector_test = TestFunction(m.functionspace)
-        self.E = E_integrand * dx
-        self.nodal_E = E_integrand * scalar_test * dx
-        self.dE_dm = (-1.0 / mu0) * ufl.derivative(
-            E_integrand / Ms.f * dx,
-            m.f,
-            vector_test,
-        )
+        self._set_integrand(E_integrand)
 
         self.nodal_volume_S1 = _nodal_volume_owned(self.S1)
         self.nodal_volume_S3 = _nodal_volume_owned(m.functionspace)
         return self
+
+    def _set_integrand(self, E_integrand):
+        """Build the forms for the energy, its density and the field."""
+        scalar_test = TestFunction(self.S1)
+        vector_test = TestFunction(self.m.functionspace)
+        self.E_integrand = E_integrand
+        self.E = E_integrand * dx
+        self.nodal_E = E_integrand * scalar_test * dx
+        self.dE_dm = (-1.0 / mu0) * ufl.derivative(
+            E_integrand / self.Ms.f * dx,
+            self.m.f,
+            vector_test,
+        )
+
+    def _update_integrand(self):
+        """Called before the forms are used. For energies that leave out terms
+        which are zero."""
 
     @timer.method
     def compute_energy(self, dx=None):
@@ -133,6 +141,7 @@ class EnergyBase:
         region-accounting contract, extended consistently to every box-energy
         (``test_energies_in_regions`` is the behavioral invariant).
         """
+        self._update_integrand()
         if dx is None:
             form = self.E
         else:
@@ -143,6 +152,7 @@ class EnergyBase:
     @timer.method
     def energy_density(self):
         """Collectively return owned lumped nodal energy-density values."""
+        self._update_integrand()
         nodal_energy = assemble_owned(self.nodal_E, self.S1)
         return nodal_energy / self.nodal_volume_S1
 
@@ -178,6 +188,7 @@ class EnergyBase:
         mean). Kept raw because it pairs elementwise with the raw
         ``nodal_volume_S3`` weights.
         """
+        self._update_integrand()
         derivative = assemble_owned(self.dE_dm, self.m.functionspace)
         return derivative / self.nodal_volume_S3
 
