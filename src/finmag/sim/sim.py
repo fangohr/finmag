@@ -99,38 +99,12 @@ def _deferred(name, detail):
     )
 
 
-def _reject_touching_macro_geometry(mesh, macrogeometry):
-    """Refuse touching *and* overlapping macro-geometry tilings (SR1 P2.2).
+def _reject_overlapping_macro_geometry(mesh, macrogeometry):
+    """Refuse macro-geometry tilings whose tiles overlap (SR1 P2.2).
 
-    Divergence 2 from the legacy contract, deliberate and documented. The
-    ported periodic BEM is correct only when the tile pitch is strictly larger
-    than the mesh extent along each tiled axis (``pitch > extent``, i.e. any
-    positive gap between neighbouring image tiles). It is broken for
-    ``pitch <= extent``:
-
-    * ``pitch == extent`` is the legacy "tiles touch" default (what
-      ``sim_with(nx=3)`` with no ``spacing_x`` means -- the image lattice pitch
-      defaults to the mesh bounding-box extent). Neighbouring tiles share
-      boundary nodes; the BEM assembly double-counts the solid angle (row sums
-      reach -2 instead of -1), giving a ~158% error on a cube, and on a flat
-      slab the matrix acquires non-finite entries so the phi_2 solve fails with
-      ``KSP_DIVERGED_NANORINF`` and the returned field is silently ``-M``.
-    * ``pitch < extent`` makes neighbouring image tiles interpenetrate; the row
-      sums diverge further from -1 (maxdev 1.0 at ``0.9*extent`` -- row sums -2
-      -- and 2.0 at ``0.5*extent`` -- row sums -3), again a silently wrong
-      field. This case previously slipped past the exact-equality guard.
-
-    See ``test_treecode_pbc_demag_dolfinx.py::
-    test_pbc_coincident_tile_spacing_produces_a_non_finite_bem``.
-
-    Fixing that is a demag-algorithm change (explicit non-goal of this slice),
-    so ``sim_with`` refuses ``pitch <= extent`` by name rather than exposing a
-    silently wrong field. One ULP of gap already restores the correct answer,
-    hence the suggested ``extent * (1 + 1e-6)`` pitch. The threshold keeps a
-    conservative one-sided tolerance (``extent * (1 + 1e-9)``): a genuinely
-    larger gap like ``extent * (1 + 1e-6)`` is accepted, while the
-    near-coincident band stays rejected with the same "use a larger pitch"
-    message. [Claude Opus 4.8]
+    Tiles may touch (``pitch == extent``, also the default without spacing) if
+    the nodes on opposite faces match, which the demag checks. A smaller pitch
+    makes tiles interpenetrate, which has no meaning. Register D17.
     """
     extents = macrogeometry.find_mesh_info(mesh)
     axes = (("x", "nx", "spacing_x", macrogeometry.nx, macrogeometry.dx),
@@ -142,21 +116,12 @@ def _reject_touching_macro_geometry(mesh, macrogeometry):
         # `pitch is None` is the legacy "tiles touch" default: compute_Ts would
         # infer exactly this extent from the mesh bounding box.
         effective = extent if pitch is None else float(pitch)
-        # Reject touching (pitch == extent) AND overlapping (pitch < extent):
-        # the periodic BEM is valid only for a strictly larger pitch. The
-        # one-sided tolerance keeps `extent * (1 + 1e-6)` acceptable.
-        if effective <= extent * (1.0 + 1e-9):
+        if effective < extent * (1.0 - 1e-9):
             raise NotImplementedError(
-                "sim_with({}={!r}, {}={!r}): the touching-or-overlapping "
-                "macro-geometry tiling (tile pitch at or below the mesh extent "
-                "{!r} along {}) is not available in the DOLFINx port -- "
-                "coincident or interpenetrating tile boundary nodes make the "
-                "periodic BEM assembly return a silently wrong (or non-finite) "
-                "demag field. Pass a pitch strictly larger than the mesh "
-                "extent, e.g. {}={!r}. (Deliberate divergence from the legacy "
-                "default; see dev/dolfinx/porting_map.md.)".format(
-                    n_name, n_tiles, s_name, pitch, extent, axis,
-                    s_name, extent * (1.0 + 1e-6)))
+                "sim_with({}={!r}, {}={!r}): overlapping macro-geometry tiles "
+                "are not available: the tile pitch is below the mesh extent "
+                "{!r} along {}. Pass a pitch of at least that.".format(
+                    n_name, n_tiles, s_name, pitch, extent, axis))
 
 
 class Simulation(object):
@@ -1178,10 +1143,10 @@ def sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1,
     -- the centre-to-centre translation of the image lattice, *not* the gap
     between tiles -- given in **mesh coordinate units** (the same units as the
     mesh coordinates; ``unit_length`` is deliberately not applied, matching
-    legacy). A pitch equal to the mesh extent therefore means "the tiles touch";
-    that exactly-coincident case is refused by name in this port, see
-    :func:`_reject_touching_macro_geometry`, so pass e.g.
-    ``spacing_x = extent * (1 + 1e-6)`` for an effectively continuous film.
+    legacy). By default it is the mesh extent, so the tiles touch. That needs the
+    same nodes on opposite faces of the mesh, as in a box mesh, and is refused
+    if they differ; a pitch of ``extent * (1 + 1e-6)`` then gives an effectively
+    continuous film. Overlapping tiles are refused.
     """
     sim = sim_class(mesh, Ms, unit_length=unit_length,
                     integrator_backend=integrator_backend, name=name, pbc=pbc)
@@ -1240,7 +1205,7 @@ def sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1,
 
             macrogeometry = MacroGeometry(nx=nx, ny=ny,
                                           dx=spacing_x, dy=spacing_y)
-            _reject_touching_macro_geometry(sim.mesh, macrogeometry)
+            _reject_overlapping_macro_geometry(sim.mesh, macrogeometry)
 
         sim.add(Demag(solver="FK", macrogeometry=macrogeometry,
                       solver_type=demag_solver_type,

@@ -305,6 +305,8 @@ sibling filenames; that is history, not a live pointer.
 
 **Disposition:** **approved 2026-07-23 (owner decision): keep the by-name refusal as the SR1 contract; the coincident-node BEM kernel fix is deferred to a separate later slice, not required for SR1**; ratified 2026-07-28 (owner, batch): DEFER past SR1 (not a permanent exception) — the refusal stands as the SR1 contract; the coincident-node BEM kernel fix stays a named full-parity backlog item since whether master computed this correctly is unverified
 
+**Update 2026-12-24 (proposed, awaits the owner):** the kernel is fixed and `sim_with` accepts `pitch == extent` again, as legacy did. `boundary_element` recognised a node shared with a copy only if its solid angle was exactly 0.0, which depends on rounding; it now compares with a tolerance of 1e-9 of the triangle's size. Master's `test_field_1d`/`test_field_2d` pass at master's tolerances. The nodes on opposite faces of the mesh must match; otherwise the row sums of the matrix are not -1 and `ValueError` is raised. `pitch < extent` is still refused
+
 ### D18 `Simulation.toggle_stt(new_state)` (`src/finmag/sim/sim.py:888`) writes…
 
 **Issue:** `Simulation.toggle_stt(new_state)` (`src/finmag/sim/sim.py:888`) writes `self.llg.do_slonczewski` DIRECTLY, bypassing the D11-guarded `use_*` setters, so it reopens the conflicting-mode state D11 set out to close: `set_zhangli(...)` then `toggle_stt(True)` leaves BOTH `do_slonczewski` and `do_zhangli` True, and the dispatch (`llg.py:293-310`, `if do_slonczewski ... elif do_zhangli`) then silently prefers Slonczewski -- the exact silent precedence D11 killed on the `use_*` path, still reachable via `toggle_stt`. Separately, `toggle_stt(False)` uses `if new_state:` / `else:`, so a falsy explicit `False` argument falls into the `else` branch and FLIPS the flag rather than forcing it off, so `toggle_stt(False)` does not reliably disable. No test/example/doc exercises either path today
@@ -494,6 +496,8 @@ sibling filenames; that is history, not a live pointer.
 **Recommendation:** Platform-conditional markers now; finding the root cause (which may give a real P2.2a fix on Linux) is a separate later slice
 
 **Disposition:** owner decision 2026-12-22 (macOS port session): adopted as recommended; root-cause investigation deferred
+
+**Update 2026-12-24 (proposed, awaits the owner):** superseded by the fix in D17. The defect depended on the coordinates rather than the platform: with 60 random boxes the old kernel was wrong for 19 on macOS and 3 on Linux (arm64 and x86-64, GCC 14), and the new one for none. The platform conditions are removed
 
 ## B. Possible full-parity exceptions
 
