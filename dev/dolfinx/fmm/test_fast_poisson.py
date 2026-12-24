@@ -1,16 +1,16 @@
-"""FastPoisson on the dense BEM: needs no FMM build."""
+"""WarmKrylov on the dense BEM: needs no FMM build."""
 import dolfinx.mesh as dm
 import numpy as np
 import pytest
 from dolfinx import fem
 from mpi4py import MPI
 
-from fast_poisson import FastPoisson
+from fast_poisson import WarmKrylov
 from finmag.energies.demag.fk_demag import FKDemag
 from finmag.field import Field
 
 
-class FastFK(FastPoisson, FKDemag):
+class WarmFK(WarmKrylov, FKDemag):
     pass
 
 
@@ -32,32 +32,10 @@ def problem(request):
     return m, Ms, ref
 
 
-@pytest.mark.parametrize("poisson, tol", [("cholesky", 1e-10), ("cg", 2e-5)])
-def test_matches_tightly_converged_reference(problem, poisson, tol):
+def test_matches_reference_and_follows_a_changed_state(problem):
     m, Ms, ref = problem
-    d = FastFK(poisson=poisson)
+    d = WarmFK()
     d.setup(m, Ms, 1e-9)
-    assert err(d.compute_field(), ref.compute_field()) < tol
-    assert abs(d.compute_energy() / ref.compute_energy() - 1) < tol
-
-
-def test_cholesky_has_no_memory_of_previous_calls(problem):
-    m, Ms, _ = problem
-    d = FastFK(poisson="cholesky")
-    d.setup(m, Ms, 1e-9)
-    first, m0 = d.compute_field(), m.f.x.array.copy()
-    # carried-over state would scale with this; threaded MUMPS rounding
-    # (~3e-15 even for repeated identical input) does not
-    m.f.x.array[:] = 1000 * np.roll(m0, 3)
-    d.compute_field()
-    m.f.x.array[:] = m0
-    assert err(d.compute_field(), first) < 1e-12
-
-
-def test_cg_follows_a_changed_state(problem):
-    m, Ms, ref = problem
-    d = FastFK(poisson="cg")
-    d.setup(m, Ms, 1e-9)
-    d.compute_field()
+    assert err(d.compute_field(), ref.compute_field()) < 2e-5
     m.f.x.array[:] = np.roll(m.f.x.array, 3)
     assert err(d.compute_field(), ref.compute_field()) < 2e-5

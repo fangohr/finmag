@@ -20,8 +20,8 @@ between runs; pass `order`, `theta` and `ncrit` for reproducible results.
 
 Limits: serial, no `macrogeometry`, `-march=native` build.
 
-## Faster Poisson solves
+## Poisson solves
 
-`fast_poisson.py` is independent of the FMM and works with the dense BEM too:
-the fixed stiffness matrices are factorised once (MUMPS Cholesky), or, above
-`max_direct_nodes`, solved by CG with cheaper AMG and a warm start.
+`FMMBEM(solver_type="LU")` combines the FMM with the direct solver in `src/`.
+`fast_poisson.py` is a separate probe for meshes too large for that: CG with
+cheaper AMG and a warm start. It also works with the dense BEM.
