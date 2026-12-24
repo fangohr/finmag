@@ -87,7 +87,9 @@ plan does not list account for almost everything:
    term even where it evaluates to zero. Testing the declared constant rather
    than the assembled values also keeps the decision rank-invariant by
    construction, where a value-based test would have to agree across ranks to
-   avoid building different forms.
+   avoid building different forms. If `K2` is changed later, the term is put
+   back: each evaluation checks whether all values are still zero (0.0035 ms
+   for 5,625 nodes).
 
 A precomputed-matrix prototype (legacy's `box-matrix-petsc` mechanism)
 reproduces the current field to 5e-16..6e-15 -- Exchange 16.8x faster,

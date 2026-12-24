@@ -774,7 +774,8 @@ Findings, newest first:
   alone) regardless of K2's value. 65.0 -> 12.5 ms. `416cbc54` scoped the test
   to a declared constant, which keeps the decision rank-invariant by
   construction instead of requiring a collective; a spatially varying K2 keeps
-  the term even where it evaluates to zero.
+  the term even where it evaluates to zero. Until 2026-12-24 a K2 changed after
+  `setup()` was ignored; the term is now put back when K2 is no longer zero.
 - **2026-10-08 `9216c541`** -- the owned-vertex->dof permutation is cached per
   function space instead of rebuilding a scipy `cKDTree` six times per
   right-hand-side evaluation. 96.8 -> 65.0 ms. (Plan task T5 had this as
