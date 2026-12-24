@@ -125,6 +125,9 @@ class EnergyBase:
             self.m.f,
             vector_test,
         )
+        # Compiled once per integrand: it reads the current values of m and the
+        # coefficients.
+        self._dE_dm_form = fem.form(self.dE_dm)
 
     def _update_integrand(self):
         """Called before the forms are used. For energies that leave out terms
@@ -189,7 +192,7 @@ class EnergyBase:
         ``nodal_volume_S3`` weights.
         """
         self._update_integrand()
-        derivative = assemble_owned(self.dE_dm, self.m.functionspace)
+        derivative = assemble_owned(self._dE_dm_form, self.m.functionspace)
         return derivative / self.nodal_volume_S3
 
     def average_field(self):
