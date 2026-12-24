@@ -54,7 +54,7 @@ Milestones (the project's verification ladder):
 
 - M4 — proved DOLFINx viability: frozen early gate over the dev/dolfinx prototypes (env versions, import, smoke, prototype pytest, example + restart example).
 
-- M5 — proves the whole port: the 32-gate aggregate (editable install, native build, provenance, every focused src test gate incl. MPI probes, comparison suite, core Sundials smoke, fast examples).
+- M5 — proves the whole port: the 33-gate aggregate (editable install, native build, provenance, every focused src test gate incl. MPI probes, comparison suite, core Sundials smoke, fast examples).
 
 
 ## Use of agents
@@ -66,9 +66,9 @@ In the transition, CODEX and Claude Code was used. Generally, all committed code
 
 Current workflows on `main`:
 
-- test-fast.yml (push/PR, ~13 min) — the 32-gate M5 aggregate (dev/bin/verify-dolfinx-m5); the everyday green gate. Formerly dolfinx-m5.yml.
+- test-fast.yml (push/PR, ~13 min) — the 33-gate M5 aggregate (dev/bin/verify-dolfinx-m5); the everyday green gate. Formerly dolfinx-m5.yml.
 
-- test-macos.yml (pull requests, pushes to main, on demand) — the same 32-gate aggregate on an Apple Silicon (osx-arm64) runner. Not a required check.
+- test-macos.yml (pull requests, pushes to main, on demand) — the same 33-gate aggregate on an Apple Silicon (osx-arm64) runner. Not a required check.
 
 - test-python.yml (weekly, and on demand) — a full sweep of the src/finmag suite, which has to come back with failed=0 and errors=0.
 
