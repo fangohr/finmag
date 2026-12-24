@@ -3,10 +3,10 @@
 # environment, including unported master tests. Failures and collection errors
 # are the parity backlog, not a CI verdict. Owner decision 2026-07-27.
 #
-# No-arg invocation is the real lane contract: `pixi run -e dolfinx
+# No-arg invocation is the real lane contract: `pixi run
 # dolfinx-src-suite-inventory`. Optional args override that command — used to
 # smoke-test the summary parser below without paying for the full ~1h sweep
-# (e.g. `dev/bin/inventory-dolfinx-suite pixi run -e dolfinx python -m pytest
+# (e.g. `dev/bin/inventory-dolfinx-suite pixi run python -m pytest
 # -q some/tiny/dir --color=no`).
 set -uo pipefail
 repo_root="$(git -C "$(dirname "${BASH_SOURCE[0]}")/../.." rev-parse --show-toplevel)"
@@ -15,7 +15,7 @@ log="${TMPDIR:-/tmp}/finmag-suite-inventory.$(date +%Y%m%d-%H%M%S).log"
 if (( $# > 0 )); then
     "$@" 2>&1 | tee "${log}"
 else
-    pixi run -e dolfinx dolfinx-src-suite-inventory 2>&1 | tee "${log}"
+    pixi run dolfinx-src-suite-inventory 2>&1 | tee "${log}"
 fi
 status=${PIPESTATUS[0]}
 if (( status > 1 )); then

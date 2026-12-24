@@ -53,7 +53,7 @@ This file has two clearly separated parts:
    unchanged below the ``NEW under DOLFINx`` banner.
 
 Run:
-    pixi run -e dolfinx python -m pytest -q src/finmag/field_test.py
+    pixi run python -m pytest -q src/finmag/field_test.py
 """
 
 import functools

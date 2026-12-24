@@ -1,10 +1,9 @@
-# CI T6 review fix (2026-07-28): GitHub only fires `schedule` and
-# `workflow_dispatch` from the repository's DEFAULT branch (main). This
-# workflow is therefore inert on `dolfinx-parity` -- it will not run, either
-# on the weekly cron or via manual dispatch, until this branch merges to
-# main. Until then, run the equivalent locally:
+# The weekly `schedule` runs only on the default branch, main. Because this
+# file is on main, a manual `workflow_dispatch` run can target any branch
+# that contains it (Actions tab, or `gh workflow run test-python.yml --ref
+# <branch>`). Local equivalent:
 #   dev/bin/inventory-dolfinx-suite
-# [Claude Sonnet 5]
+# [Claude Opus 5.5; replaces a 2026-07-28 note written before the merge]
 name: test-python
 
 on:
@@ -21,9 +20,9 @@ jobs:
       uses: actions/checkout@v4
 
     - name: Set up pixi
-      uses: prefix-dev/setup-pixi@v0.9.3
+      uses: prefix-dev/setup-pixi@v0.11.4
       with:
-        pixi-version: v0.62.1
+        pixi-version: v0.87.0
         cache: true
 
     # Task 21's documented explicit two-step native story (mirrors
@@ -33,13 +32,13 @@ jobs:
     # verify-dolfinx-m5, so the env build has to happen here instead.
     # [Claude Sonnet 5]
     - name: Install editable package
-      run: pixi run -e dolfinx dolfinx-install-editable
+      run: pixi run dolfinx-install-editable
 
     - name: Build native extensions
-      run: pixi run -e dolfinx dolfinx-native-build
+      run: pixi run dolfinx-native-build
 
     - name: Provenance check
-      run: pixi run -e dolfinx dolfinx-provenance-check
+      run: pixi run dolfinx-provenance-check
 
     - name: Run full-suite inventory (non-gating parity sweep, gated on failed=0 errors=0)
       run: |
