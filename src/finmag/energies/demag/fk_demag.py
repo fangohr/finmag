@@ -67,10 +67,11 @@ def boundary_bem_arrays(domain, S1):
       boundary node, so ``phi.x.array[b2g]`` gathers boundary values in
       BEM-local order and the reverse scatter writes them back.
 
-    The BEM-local index of a boundary node is defined by its *coordinate*, so
-    the mapping is robust to DOLFINx submesh/entity reordering. This is the
-    exact place a silent permutation would corrupt the demag field, so it is
-    pinned bit-for-bit against the Task 11a golden matrix.
+    Triangle corners are mapped to nodes by index (vertex, S1 dof, BEM-local).
+    Coordinates cannot be the key: those of the dofs and those of the mesh
+    differ by rounding errors. This is the exact place a silent permutation
+    would corrupt the demag field, so it is pinned bit-for-bit against the
+    Task 11a golden matrix.
     """
     tdim = domain.topology.dim
     fdim = tdim - 1
@@ -85,25 +86,32 @@ def boundary_bem_arrays(domain, S1):
     coords = np.ascontiguousarray(dof_coords[boundary_dofs], dtype=np.float64)
 
     n = coords.shape[0]
-    keyed = {tuple(np.round(coords[i], 9)): i for i in range(n)}
-    if len(keyed) != n:
+    if len({tuple(c) for c in np.round(coords, 9)}) != n:
         raise RuntimeError(
             "FK demag boundary extraction found coincident boundary-node "
-            "coordinates; the coordinate mapping would be ambiguous"
+            "coordinates; the boundary elements would be ambiguous"
         )
 
-    # vertex -> coordinate, via the geometry dofmap (P1 simplex geometry).
+    local = np.full(len(dof_coords), -1, dtype=np.int64)  # S1 dof -> BEM-local
+    local[boundary_dofs] = np.arange(n)
+
+    # vertex -> coordinate, via the geometry dofmap (P1 simplex geometry), and
+    # vertex -> S1 dof.
     vcoords = domain.geometry.x
     geo_dofmap = domain.geometry.dofmap
     c2v = domain.topology.connectivity(tdim, 0)
     imap = domain.topology.index_map(0)
     nverts = imap.size_local + imap.num_ghosts
     vert_coord = np.full((nverts, 3), np.nan)
+    vert_dof = np.full(nverts, -1, dtype=np.int64)
+    corner = [S1.dofmap.dof_layout.entity_dofs(0, i)[0] for i in range(tdim + 1)]
     for c in range(c2v.num_nodes):
         vs = c2v.links(c)
         gs = geo_dofmap[c]
+        dofs = S1.dofmap.cell_dofs(c)
         for lv, v in enumerate(vs):
             vert_coord[v] = vcoords[gs[lv]]
+            vert_dof[v] = dofs[corner[lv]]
 
     f2v = domain.topology.connectivity(fdim, 0)
     f2c = domain.topology.connectivity(fdim, tdim)
@@ -116,7 +124,7 @@ def boundary_bem_arrays(domain, S1):
         normal = np.cross(p[1] - p[0], p[2] - p[0])
         if np.dot(normal, p[0] - vert_coord[opp]) < 0.0:
             vs = [vs[0], vs[2], vs[1]]
-        cells[row] = [keyed[tuple(np.round(vert_coord[v], 9))] for v in vs]
+        cells[row] = local[vert_dof[vs]]
 
     return coords, cells, boundary_dofs
 

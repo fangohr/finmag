@@ -375,6 +375,24 @@ def test_b2g_map_indexes_scalar_dofs_by_coordinate():
     np.testing.assert_allclose(dof_coords[b2g], coords, rtol=0, atol=1e-12)
 
 
+def test_extraction_with_coordinates_between_two_rounded_values():
+    """Dof and mesh coordinates differ by rounding errors, so triangles must
+    not find their nodes by rounded coordinates: here those disagree."""
+    mesh = dm.create_box(MPI.COMM_WORLD, [(0.0, 0.0, 0.0), (20.0, 20.0, 20.0)],
+                         [4, 4, 4])
+    x = mesh.geometry.x
+    x[:] = np.round(x + np.random.default_rng(0).uniform(size=x.shape), 9) + 5e-10
+    S1 = fem.functionspace(mesh, ("Lagrange", 1))
+    corners = S1.tabulate_dof_coordinates()[S1.dofmap.list]
+    assert np.any(np.round(corners, 9) != np.round(x[mesh.geometry.dofmap], 9))
+
+    coords, cells, b2g = boundary_bem_arrays(mesh, S1)
+    bem, _ = compute_bem_fk_from_arrays(coords, cells,
+                                        np.asarray(b2g, dtype=np.int64))
+    np.testing.assert_allclose(bem.sum(axis=1), -np.ones(len(coords)),
+                               rtol=0, atol=1e-10)
+
+
 def test_sorted_index_winding_produces_wrong_bem_with_unchanged_row_sums():
     """Pins the critical 11b discovery: naive ascending-index ("sorted")
     facet winding -- the winding DOLFINx's raw facet-vertex connectivity
