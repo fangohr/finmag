@@ -6,6 +6,7 @@ single unknown for paired nodes), at every node of a 40x30 rectangle and a
 40x30x6 box. The tests named under "master's tests" are transcribed from master.
 """
 
+import logging
 import os
 from xml.etree import ElementTree
 
@@ -336,7 +337,11 @@ def test_treecode_demag_is_refused():
 @pytest.mark.parametrize("tiles, message", [
     (dict(nx=3, ny=1), "single tile"),
     (dict(nx=3, ny=3, dx=50.0), "gaps between them")])
-def test_demag_that_does_not_match_the_boundary_warns(caplog, tiles, message):
+def test_demag_that_does_not_match_the_boundary_warns(
+        caplog, monkeypatch, tiles, message):
+    # finmag does not pass messages to the root logger, where caplog listens
+    # before pytest 9.2.
+    monkeypatch.setattr(logging.getLogger("finmag"), "propagate", True)
     with caplog.at_level("WARNING", logger="finmag"):
         _simulation().add(Demag(macrogeometry=MacroGeometry(**tiles)))
     assert message in caplog.text
