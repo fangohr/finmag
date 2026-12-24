@@ -1,0 +1,28 @@
+# Fails if pixi.lock does not match pixi.toml. Solves nothing if they match.
+name: check-pixi-lock
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check-pixi-lock:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Set up pixi
+      uses: prefix-dev/setup-pixi@v0.11.4
+      with:
+        pixi-version: v0.87.0
+        run-install: false
+
+    - name: Check that pixi.lock is up to date
+      run: |
+        pixi lock --check || {
+          echo "::error file=pixi.lock::pixi.lock does not match pixi.toml. Run 'pixi lock' and commit pixi.lock."
+          exit 1
+        }
