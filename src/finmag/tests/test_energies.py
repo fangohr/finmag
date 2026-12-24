@@ -689,6 +689,29 @@ def test_anisotropy_density_integrates_to_energy_and_refreshes():
     assert np.allclose(density_function.x.array, 0.0)
 
 
+def test_field_is_compiled_once_and_follows_its_coefficients(monkeypatch):
+    _, m, Ms = _fields(dimension=3, m=lambda x: (x[0], x[1] ** 2, 1.0 + x[2]))
+    exchange, anisotropy = Exchange(2.0), UniaxialAnisotropy(3.0, (0, 0, 1))
+    for interaction in (exchange, anisotropy):
+        interaction.setup(m, Ms)
+
+    def compiled_again(*args, **kwargs):
+        raise AssertionError("the form was compiled again")
+
+    before = exchange.compute_field(), anisotropy.compute_field()
+    monkeypatch.setattr(fem, "form", compiled_again)
+    exchange.A.set(4.0)
+    anisotropy.K1.set(9.0)
+    after = exchange.compute_field(), anisotropy.compute_field()
+    assert abs(before[0]).max() > 0 and abs(before[1]).max() > 0
+    assert np.allclose(after[0], 2 * before[0], rtol=1e-12)
+    assert np.allclose(after[1], 3 * before[1], rtol=1e-12)
+
+    Ms.set(5.0)
+    m.from_array(2 * m.as_array())
+    assert np.allclose(exchange.compute_field(), after[0], rtol=1e-12)
+
+
 def test_invalid_or_deferred_material_inputs_fail_explicitly():
     domain, m, Ms = _fields()
 
