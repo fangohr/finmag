@@ -91,6 +91,7 @@ sibling filenames; that is history, not a live pointer.
 - D34 — NOTED — Same maxh produces coarser meshes than legacy netgen…
 - D35 — DECIDED — FK demag sphere tests use a frozen linux-64 mesh; mesh-sum TOL2 2e-5 (gmsh differs on osx-arm64)
 - D36 — DECIDED — P2.2a touching-tile PBC defect does not reproduce on osx-arm64; markers made platform-conditional
+- D38 — PROPOSED — Normal modes: names of `.pvd` files without a decimal point, SLEPc inverts for the smallest eigenvalues, no movies
 - M1 — DROP — `nsim`/Nmag live reference generation
 - M2 — DROP — GCR demag solver
 - M3 — DEFER — Compiled `Equation`/`terms` backend
@@ -500,6 +501,16 @@ sibling filenames; that is history, not a live pointer.
 **Disposition:** owner decision 2026-12-22 (macOS port session): adopted as recommended; root-cause investigation deferred
 
 **Update 2026-12-24 (proposed, awaits the owner):** superseded by the fix in D17. The defect depended on the coordinates rather than the platform: with 60 random boxes the old kernel was wrong for 19 on macOS and 3 on Linux (arm64 and x86-64, GCC 14), and the new one for none. The platform conditions are removed
+
+### D38 Normal modes: names of `.pvd` files, SLEPc and movies
+
+**Issue:** Four behaviours of the ported normal modes differ from `master`
+
+**Detail:** (1) Generated file names contain `12-345_GHz` instead of `12.345_GHz`, because DOLFINx drops what follows a point and the frames of an animation would overwrite each other. (2) `SLEPcEigensolver(which='SMALLEST_MAGNITUDE')` always inverts the matrix; without it the solver did not converge for the strip problem of `eigensolvers_test.py`. (3) `create_movies=True` and `.avi`/`.jpg` output raise `NotImplementedError`, because they need ParaView. (4) `example.normal_modes.disk` makes its mesh and relaxes instead of loading a stored state of the old mesh generator
+
+**Recommendation:** Accept (1), (2) and (4); port (3) later
+
+**Disposition:** proposed 2026-12-24, awaits the owner
 
 ## B. Possible full-parity exceptions
 
