@@ -31,7 +31,7 @@ class EffectiveField(object):
         # accumulation below stays shape- and ordering-consistent because
         # every term shares that one ordering, so H_eff is itself blocked.
         # [Claude Sonnet 5]
-        self.output_size = self.m_field.as_array().size
+        self.output_size = self.m_field.get_distinct_numpy_array_xxx().size
         self.H_eff = np.zeros(self.output_size)
 
         self.interactions = {}

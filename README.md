@@ -22,7 +22,7 @@ Marc-Antonio Bisotti<sup>1</sup>, Marijan Beg<sup>1,2</sup>, Weiwei Wang<sup>1</
 
 ## About the `main` branch (python3, dolfinx)
 
-We are working towards a python3 version of finmag making use of the newer [dolfinx](https://github.com/FEniCS/dolfinx). That is now on `main`, and not necessarily usable (yet): it supports a documented subset of the original finmag (serial, deterministic micromagnetics; see [docs/SUPPORTED.md](docs/SUPPORTED.md)), and it is currently much slower than the original on larger problems (about 17 times in the one measured case; see [docs/performance.md](docs/performance.md)). Details of the port are in [dolfinx-transition.md](dolfinx-transition.md).
+We are working towards a python3 version of finmag making use of the newer [dolfinx](https://github.com/FEniCS/dolfinx). That is now on `main`, and not necessarily usable (yet): it supports a documented subset of the original finmag (serial, deterministic micromagnetics; see [docs/SUPPORTED.md](docs/SUPPORTED.md)), and it is currently slower than the original (1.8 times in the one direct comparison, with the default demag solver; see [docs/performance.md](docs/performance.md)). Details of the port are in [dolfinx-transition.md](dolfinx-transition.md).
 
 For production computation, use either the python3 version with dolfin 2019 or the python2 version (see the next two sections).
 
@@ -55,6 +55,18 @@ The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64
    ```
 
    For your own geometry and materials, use `finmag.sim_with(mesh, Ms, m_init, ...)` with a `dolfinx.mesh.Mesh`; [docs/SUPPORTED.md](docs/SUPPORTED.md) lists what is available, and [`examples/`](examples) has more scripts.
+
+   For larger problems, choose a faster demag solver:
+
+   | `sim_with(...)` | Use it for |
+   |---|---|
+   | `demag_solver='FMM', demag_solver_type='LU'` | thin films and other meshes with more than a few thousand boundary nodes |
+   | `demag_solver_type='LU'` | smaller meshes |
+   | neither (the default) | solid meshes above roughly 100,000 nodes, where `'LU'` needs a lot of memory; `demag_solver='FMM'` still helps |
+
+   On a thin film with 8,316 boundary nodes, 0.5 ns take 453 s with the default, 393 s with `'LU'` and 84 s with `'FMM'` and `'LU'` (12-core Apple Silicon Mac; [more timings](docs/performance.md#demag-solvers-compared-2026-12-24)).
+
+   `pbc='1d'` or `pbc='2d'` makes the simulation periodic along x, or x and y. This works differently inside than in the older versions, and the demagnetising field now has to be periodic too: read [docs/periodic-boundaries.md](docs/periodic-boundaries.md) before moving an old script over.
 
 4. Run the tests (the same 32 test groups CI runs; about 15 minutes):
 
@@ -154,7 +166,7 @@ If you want to try using Finmag in the cloud you can do it on [Binder](https://m
 
 ## Documentation
 
-The documentation in the form of [Jupyter](http://jupyter.org/) notebooks is available in [`doc/ipython_notebooks_src`](doc/ipython_notebooks_src) directory. Large parts of documentation are currently outdated.
+The documentation in the form of [Jupyter](http://jupyter.org/) notebooks is available in [`doc/ipython_notebooks_src`](doc/ipython_notebooks_src) directory. Most of these notebooks are for the older versions and don't run on `main`. The ones updated so far are `tutorial-macrogeometry-1d`, `tutorial-nmag-example-2.18` and `tutorial-spin-waves-in-periodic-system`. The documentation of the `main` branch is in [`docs`](docs/README.md).
 
 ## How to cite
 

@@ -16,6 +16,7 @@ from mpi4py import MPI
 from ufl import TestFunction, dx, inner
 
 from finmag.field import (Field, assemble_owned, associated_scalar_space,
+                          nodal_average,
                           owned_raw_to_blocked)
 
 
@@ -125,6 +126,8 @@ class EnergyBase:
             self.m.f,
             vector_test,
         )
+        # Compiled once: it reads the current values of m and the coefficients.
+        self._dE_dm_form = fem.form(self.dE_dm)
 
     def _update_integrand(self):
         """Called before the forms are used. For energies that leave out terms
@@ -189,17 +192,12 @@ class EnergyBase:
         ``nodal_volume_S3`` weights.
         """
         self._update_integrand()
-        derivative = assemble_owned(self.dE_dm, self.m.functionspace)
+        derivative = assemble_owned(self._dE_dm_form, self.m.functionspace)
         return derivative / self.nodal_volume_S3
 
     def average_field(self):
         """Collectively return the legacy arithmetic nodal field average."""
-        values = self._compute_field_raw().reshape((-1, self.m.value_dim()))
-        local_sum = np.sum(values, axis=0)
-        global_sum = np.zeros_like(local_sum)
-        self.m.mesh().comm.Allreduce(local_sum, global_sum, op=MPI.SUM)
-        global_count = self.m.mesh().comm.allreduce(values.shape[0], op=MPI.SUM)
-        return global_sum / global_count
+        return nodal_average(self.m.functionspace, self._compute_field_raw())
 
 
 def _assemble_scalar(domain, expression):

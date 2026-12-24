@@ -305,6 +305,8 @@ sibling filenames; that is history, not a live pointer.
 
 **Disposition:** **approved 2026-07-23 (owner decision): keep the by-name refusal as the SR1 contract; the coincident-node BEM kernel fix is deferred to a separate later slice, not required for SR1**; ratified 2026-07-28 (owner, batch): DEFER past SR1 (not a permanent exception) — the refusal stands as the SR1 contract; the coincident-node BEM kernel fix stays a named full-parity backlog item since whether master computed this correctly is unverified
 
+**Update 2026-12-24 (proposed, awaits the owner):** the kernel is fixed and `sim_with` accepts `pitch == extent` again, as legacy did. `boundary_element` recognised a node shared with a copy only if its solid angle was exactly 0.0, which depends on rounding; it now compares with a tolerance of 1e-9 of the triangle's size. Master's `test_field_1d`/`test_field_2d` pass at master's tolerances. The nodes on opposite faces of the mesh must match; otherwise the row sums of the matrix are not -1 and `ValueError` is raised. `pitch < extent` is still refused
+
 ### D18 `Simulation.toggle_stt(new_state)` (`src/finmag/sim/sim.py:888`) writes…
 
 **Issue:** `Simulation.toggle_stt(new_state)` (`src/finmag/sim/sim.py:888`) writes `self.llg.do_slonczewski` DIRECTLY, bypassing the D11-guarded `use_*` setters, so it reopens the conflicting-mode state D11 set out to close: `set_zhangli(...)` then `toggle_stt(True)` leaves BOTH `do_slonczewski` and `do_zhangli` True, and the dispatch (`llg.py:293-310`, `if do_slonczewski ... elif do_zhangli`) then silently prefers Slonczewski -- the exact silent precedence D11 killed on the `use_*` path, still reachable via `toggle_stt`. Separately, `toggle_stt(False)` uses `if new_state:` / `else:`, so a falsy explicit `False` argument falls into the `else` branch and FLIPS the flag rather than forcing it off, so `toggle_stt(False)` does not reliably disable. No test/example/doc exercises either path today
@@ -324,6 +326,8 @@ sibling filenames; that is history, not a live pointer.
 **Recommendation:** Defer past SR1: keep the by-name refusal. Revisit under full parity by either adding `dolfinx_mpc` to the environment (moderate, well-scoped) or hand-rolling a reduced-dofmap constraint (substantial, invasive)
 
 **Disposition:** **approved 2026-07-23 (owner decision): deferred past SR1; function-space PBC is not an SR1 requirement. The by-name `_deferred('pbc')` guard stands; no new dependency added**; ratified 2026-07-28 (owner, batch): DEFER past SR1 (not a permanent exception) — keep the by-name `_deferred('pbc')` guard; revisit under full parity via `dolfinx_mpc` or a hand-rolled reduced dofmap
+
+**Update 2026-12-24 (proposed, awaits the owner):** `Simulation(pbc='1d'/'2d')` works, on one MPI rank and without a new dependency. Nodes on opposite faces are paired and both kept; residuals and nodal volumes assembled at paired nodes are summed before dividing, which is what a reduced dofmap would give (the earlier probe copied finished values instead). Exchange and DMI fields and energies equal legacy's at `ba928093` to 1e-10 in 2D and 3D. `test_pbc_is_deferred` is removed. As in legacy, `sim.m`, `dmdt`, `alpha` and effective fields have one entry for each distinct node. Differences from legacy: they are in the order of the mesh, as everywhere in the port, not legacy's dof order; `m_field.as_array()` holds all nodes; `.npy` files hold all nodes (legacy: distinct ones); meshes whose faces do not match raise `ValueError`; and the demag must be periodic too. Legacy left it that of a single tile unless `nx`/`ny` were given; now the FMM uses 1001 touching tiles along each periodic direction, and the dense solver raises `ValueError` without a number of tiles. `MacroGeometry(1, 1)` still gives the single tile, with a warning
 
 ### D20 `LLG.M`/`LLG.M_average` are implemented as correct physics (`M = Ms*m` in A/m,…
 
@@ -494,6 +498,8 @@ sibling filenames; that is history, not a live pointer.
 **Recommendation:** Platform-conditional markers now; finding the root cause (which may give a real P2.2a fix on Linux) is a separate later slice
 
 **Disposition:** owner decision 2026-12-22 (macOS port session): adopted as recommended; root-cause investigation deferred
+
+**Update 2026-12-24 (proposed, awaits the owner):** superseded by the fix in D17. The defect depended on the coordinates rather than the platform: with 60 random boxes the old kernel was wrong for 19 on macOS and 3 on Linux (arm64 and x86-64, GCC 14), and the new one for none. The platform conditions are removed
 
 ## B. Possible full-parity exceptions
 

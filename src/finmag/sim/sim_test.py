@@ -191,8 +191,8 @@ def _make_sim(**kwargs):
 #   the port took master's path:
 #     test_sim_sllg, test_sim_sllg_time  -- SLLG stochastic kernel is deferred
 #         by name (kernel='sllg' raises NotImplementedError).
-#     test_pbc2d_m_init                  -- periodic boundaries deferred (pbc
-#         raises NotImplementedError); master itself skipif(dolfin<1.2.0).
+#     test_pbc2d_m_init                  -- covered in util/pbc_test.py; master
+#         itself skipif(dolfin<1.2.0).
 #     test_mark_regions                  -- region-restricted field->vtk export
 #         deferred; master itself xfail on dolfin>=1.5.
 #     test_length_scales                 -- Simulation.length_scales() not ported.
@@ -527,13 +527,10 @@ alpha = 0.1  # module-level, as in master test_sim_ode.py
 
 def test_sim_ode(do_plot=False):
     # <- src/finmag/tests/test_sim_ode.py (macrospin tanh analytic oracle).
-    # master built Sim(mesh, 8.6e5, unit_length=1e-9, pbc='2d'); pbc is DEFERRED
-    # by name in the port (raises NotImplementedError) and is PHYSICALLY
-    # IRRELEVANT for this single-cell macrospin, so it is dropped here. The
-    # deterministic-dynamics oracle -- the actual point of the test -- is
-    # restored VERBATIM at master's 1e-9 tolerance.
+    # The deterministic-dynamics oracle is restored VERBATIM at master's 1e-9
+    # tolerance, with master's pbc='2d'.
     mesh_ = _boxmesh((0, 0, 0), (2, 2, 2), 1, 1, 1)
-    sim = Simulation(mesh_, 8.6e5, unit_length=1e-9)  # master: pbc='2d' (dropped)
+    sim = Simulation(mesh_, 8.6e5, unit_length=1e-9, pbc='2d')
     sim.alpha = alpha
     sim.set_m((1, 0, 0))
 
@@ -1050,10 +1047,7 @@ def _pbc_vs_bar(m_init, component):
     a periodic image sum against a different, directly meshed body -- so a
     units or pitch-vs-gap regression in the ``spacing_x`` wiring cannot pass it.
 
-    The pitch is 20.001 rather than the legacy default of exactly 20 (touching):
-    the exactly-touching case is the coincident-node defect pinned by
-    ``energies/demag/demag_pbc_test.py::test_pbc_coincident_tile_spacing_produces_a_non_finite_bem``
-    and is refused by name by ``sim_with``.  [Claude Opus 4.8]
+    The pitch is 20.001, a small gap; touching tiles have a test of their own.
     """
     Ms = 1e6
     cube = _centred_box((-10, -10, -10), (10, 10, 10), (10, 10, 10))
@@ -1126,58 +1120,40 @@ def test_sim_with_macro_geometry_rejects_even_tile_counts():
                  demag_solver="FK", ny=-3)
 
 
-def test_sim_with_touching_macro_geometry_tiles_are_deferred_by_name():
-    """Deliberate divergence from the legacy default (SR1 P2.2).
-
-    Legacy ``sim_with(nx=3)`` with no ``spacing_x`` meant "the tiles touch",
-    i.e. pitch == mesh extent.  In this port that is the coincident-node case,
-    which returns a silently wrong field (~158% error on a cube, NaN-poisoned
-    on a flat slab) -- see
-    ``energies/demag/demag_pbc_test.py::test_pbc_coincident_tile_spacing_produces_a_non_finite_bem``.
-    ``sim_with`` refuses it by name rather than exposing it.
-    [Claude Opus 4.8]"""
+def test_sim_with_touching_macro_geometry_tiles_matches_small_gap():
+    """``nx=3`` without ``spacing_x`` means that the tiles touch, as in legacy."""
     box = _box(2, 5.0)
-    with pytest.raises(NotImplementedError, match="touching"):
-        sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9, nx=3)
-    # explicit spacing equal to the mesh extent is the same configuration
-    with pytest.raises(NotImplementedError, match="touching"):
-        sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-                 nx=3, spacing_x=5.0)
-    with pytest.raises(NotImplementedError, match="touching"):
-        sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-                 ny=3, spacing_y=5.0)
-    # a single tile along a given axis never tiles, so it is not affected
-    sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-             nx=1, ny=1, name="mg_touching_1x1")
-    # ... and a slightly larger pitch is accepted
-    sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-             nx=3, spacing_x=5.0 * (1 + 1e-6), name="mg_touching_gap")
+    kw = dict(Ms=8.6e5, m_init=(1.0, 0.0, 0.5), unit_length=1e-9,
+              demag_solver_params=_DEMAG_PARAMS)
+
+    def field(name, **tiles):
+        sim = sim_with(box, name=name, **tiles, **kw)
+        return sim.get_interaction("Demag").compute_field()
+
+    default = field("mg_touching", nx=3)
+    explicit = field("mg_touching_5", nx=3, spacing_x=5.0)
+    gap = field("mg_touching_gap", nx=3, spacing_x=5.0 * (1 + 1e-6))
+    np.testing.assert_allclose(explicit, default, rtol=0, atol=1e-6 * 8.6e5)
+    np.testing.assert_allclose(gap, default, rtol=0, atol=1e-3 * 8.6e5)
 
 
-def test_sim_with_overlapping_macro_geometry_tiles_are_deferred_by_name():
-    """Overlapping tiles (pitch < mesh extent) are as broken as touching ones.
-
-    The periodic BEM is correct only for ``pitch > extent`` (any positive gap).
-    A pitch strictly *below* the extent makes neighbouring image tiles
-    interpenetrate and the BEM row sums diverge further from -1 (row-sum maxdev
-    1.0 at ``0.9*extent`` -- row sums -2 -- and 2.0 at ``0.5*extent`` -- row
-    sums -3), giving a silently wrong demag field.  Before this commit the guard
-    rejected only the exactly-touching pitch (``pitch == extent``) and let these
-    overlapping pitches slip through; it now rejects ``pitch <= extent`` on every
-    active axis.  [Claude Opus 4.8]"""
+def test_sim_with_overlapping_macro_geometry_tiles_are_refused_by_name():
     box = _box(2, 5.0)  # 5nm extent along each axis
-    with pytest.raises(NotImplementedError, match="touching|overlap"):
-        sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-                 nx=3, spacing_x=0.9 * 5.0)
-    with pytest.raises(NotImplementedError, match="touching|overlap"):
-        sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-                 nx=3, spacing_x=0.5 * 5.0)
-    with pytest.raises(NotImplementedError, match="touching|overlap"):
-        sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-                 ny=3, spacing_y=0.9 * 5.0)
-    # a genuinely larger gap (pitch > extent) must still be accepted
-    sim_with(box, Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9,
-             nx=3, spacing_x=5.0 * (1 + 1e-6), name="mg_overlap_ok")
+    kw = dict(Ms=8.6e5, m_init=(1.0, 0.0, 0.0), unit_length=1e-9)
+    for tiles in (dict(nx=3, spacing_x=4.5), dict(nx=3, spacing_x=2.5),
+                  dict(ny=3, spacing_y=4.5)):
+        with pytest.raises(NotImplementedError, match="overlap"):
+            sim_with(box, **tiles, **kw)
+
+
+def test_sim_with_fmm_macro_geometry_matches_dense():
+    box = _box(4, 5.0)
+    kw = dict(Ms=8.6e5, m_init=(1.0, 0.3, 0.5), unit_length=1e-9, nx=5, ny=3,
+              demag_solver_type="LU")
+    fk, fmm = (sim_with(box, demag_solver=solver, name="mg_" + solver, **kw)
+               .get_interaction("Demag").compute_field()
+               for solver in ("FK", "FMM"))
+    assert np.abs(fmm - fk).max() < 1e-5 * 8.6e5
 
 
 def test_sim_with_treecode_demag_is_still_deferred_by_name():
@@ -1203,11 +1179,6 @@ def test_sim_with_dmi_builds_ported_interaction():
 # --------------------------------------------------------------------------
 # explicit by-name deferrals
 # --------------------------------------------------------------------------
-
-def test_pbc_is_deferred():
-    with pytest.raises(NotImplementedError, match="[Pp]eriodic|pbc"):
-        Simulation(_box(), 8.6e5, unit_length=1e-9, pbc="2d")
-
 
 def test_parallel_flag_is_deferred():
     with pytest.raises(NotImplementedError, match="parallel|multi-rank"):

@@ -201,29 +201,10 @@ was dropped from the initial DOLFINx aggregation of ``exchange_test.py``
 without being flagged. It is restored below under its master name,
 immediately after the plain-exchange tests.
 
-PBC IS A NO-OP UNDER THIS PORT -- DOCUMENTED, NOT HIDDEN. Master's test
-uses ``finmag.util.pbc2d.PeriodicBoundary2D`` (a *different* class from the
-locally-defined ``PeriodicBoundary`` investigated in the sibling
-``field_test.py`` PBC-no-op finding -- that one's ``inside()`` body,
-``x[0] < DOLFIN_EPS and x[0] > DOLFIN_EPS``, is self-contradictory and hence
-always ``False``; ``PeriodicBoundary2D.inside()`` uses genuinely different,
-non-vacuous boundary-matching logic and is not shown here to share that
-specific defect). Regardless of whether master's own periodicity detection
-was correct, DOLFINx's ``dolfinx.fem.functionspace`` has **no**
-``constrained_domain=`` argument at all: periodicity support lives only in
-the separate ``dolfinx_mpc`` package, which nothing else in this port
-depends on, and ``finmag.util.pbc2d`` itself still imports legacy
-``dolfin`` (importing it here would violate
-``test_ported_energy_exports_do_not_load_legacy_dolfin`` above). So under
-DOLFINx there is structurally no way to build a genuinely periodic "_pbc"
-function space in this test: it is reproduced below as the SAME plain CG1
-space as the "_normal" variant. The restored test therefore -- like
-master's own ``field_test.py`` PBC sweep -- does not actually exercise
-periodicity; it degenerates to running the same uniform-``m``
-zero-exchange-field/energy check twice on the same space. Master's
-tolerances (``FIELD_TOLERANCE = 6e-7``, ``ENERGY_TOLERANCE = 0.0``) are kept
-VERBATIM and pass (measured: both computed quantities are exact/near-exact
-zero for box-assemble exchange on a uniform field).
+Its "_pbc" space pairs the nodes on opposite faces
+(``finmag.util.pbc2d``), which stands in for master's ``constrained_domain``.
+Master's tolerances (``FIELD_TOLERANCE = 6e-7``, ``ENERGY_TOLERANCE = 0.0``) are
+kept VERBATIM.
 """
 
 import sys
@@ -243,6 +224,7 @@ from finmag.energies import (
 )
 from finmag.energies.energy_base import mu0
 from finmag.field import Field, owned_raw_to_blocked
+from finmag.util.pbc2d import PeriodicBoundary2D
 
 
 def _node_rows(blocked_field):
@@ -462,12 +444,8 @@ def test_exchange_periodic_boundary_conditions():
     """Restored (P5 test-suite audit): master
     ``exchange_test.py::test_exchange_periodic_boundary_conditions``.
 
-    See the module docstring's "PBC IS A NO-OP UNDER THIS PORT" section for
-    the full explanation. In short: DOLFINx has no ``constrained_domain=``
-    argument, so the "_pbc" function space below is necessarily the SAME
-    plain CG1 space as the "_normal" one -- this test does not actually
-    exercise periodicity, mirroring master's own (differently-caused)
-    ``field_test.py`` PBC no-op. Master's tolerances are kept verbatim.
+    Master's tolerances are kept verbatim. Periodic fields that vary in space
+    are compared with legacy finmag in ``finmag/util/pbc_test.py``.
     """
     mesh1 = mesh.create_box(
         MPI.COMM_WORLD,
@@ -479,11 +457,8 @@ def test_exchange_periodic_boundary_conditions():
 
     for domain in (mesh1, mesh2):
         S3_normal = fem.functionspace(domain, ("Lagrange", 1, (3,)))
-        # DOLFINx has no `constrained_domain=`; `finmag.util.pbc2d` (which
-        # provides master's `PeriodicBoundary2D`) is dolfin-only and is
-        # deliberately not imported here (see module docstring). So the
-        # "_pbc" space is, of necessity, identical to S3_normal.
-        S3_pbc = S3_normal
+        S3_pbc = PeriodicBoundary2D(domain).constrain(
+            fem.functionspace(domain, ("Lagrange", 1, (3,))))
 
         for S3 in (S3_normal, S3_pbc):
             FIELD_TOLERANCE = 6e-7  # master verbatim
@@ -712,6 +687,29 @@ def test_anisotropy_density_integrates_to_energy_and_refreshes():
     assert np.allclose(anisotropy.energy_density(), 0.0)
     assert anisotropy.energy_density_function() is density_function
     assert np.allclose(density_function.x.array, 0.0)
+
+
+def test_field_is_compiled_once_and_follows_its_coefficients(monkeypatch):
+    _, m, Ms = _fields(dimension=3, m=lambda x: (x[0], x[1] ** 2, 1.0 + x[2]))
+    exchange, anisotropy = Exchange(2.0), UniaxialAnisotropy(3.0, (0, 0, 1))
+    for interaction in (exchange, anisotropy):
+        interaction.setup(m, Ms)
+
+    def compiled_again(*args, **kwargs):
+        raise AssertionError("the form was compiled again")
+
+    before = exchange.compute_field(), anisotropy.compute_field()
+    monkeypatch.setattr(fem, "form", compiled_again)
+    exchange.A.set(4.0)
+    anisotropy.K1.set(9.0)
+    after = exchange.compute_field(), anisotropy.compute_field()
+    assert abs(before[0]).max() > 0 and abs(before[1]).max() > 0
+    assert np.allclose(after[0], 2 * before[0], rtol=1e-12)
+    assert np.allclose(after[1], 3 * before[1], rtol=1e-12)
+
+    Ms.set(5.0)
+    m.from_array(2 * m.as_array())
+    assert np.allclose(exchange.compute_field(), after[0], rtol=1e-12)
 
 
 def test_invalid_or_deferred_material_inputs_fail_explicitly():

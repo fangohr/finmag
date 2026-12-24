@@ -29,14 +29,13 @@ recorded owner decision, not an informal note.
 **Platforms:** Linux (`linux-64`) and macOS on Apple Silicon (`osx-arm64`).
 CI runs the 32 gates on both. On macOS see the
 [macOS notes](INSTALL.md#macos-notes) (Xcode Command Line Tools; `TMPDIR`
-for MPI) and register rows **D35** (frozen sphere mesh in the FK demag
-sphere tests) and **D36** (the P2.2a periodic-demag defect does not
-reproduce on macOS).
+for MPI) and register row **D35** (frozen sphere mesh in the FK demag
+sphere tests).
 
 ```bash
 pixi install                       # solve/sync the environment
 pixi run dolfinx-install-editable  # editable install of src/finmag
-pixi run dolfinx-native-build      # bem_arrays.so, sundials.so, treecode
+pixi run dolfinx-native-build      # bem_arrays.so, sundials.so, fmm.so, treecode
 dev/bin/verify-dolfinx-m5          # 32 focused gates; expect 32/32
 ```
 
@@ -65,10 +64,16 @@ bit-identity with original `master` where a register row records a deviation.
 
 | Surface | Notes |
 |---|---|
-| `finmag.Simulation(mesh, Ms, unit_length=1, name="unnamed", kernel="llg", integrator_backend="sundials", pbc=None, average=False, parallel=False)` | `mesh` is a `dolfinx.mesh.Mesh`. `pbc` and `parallel=True` raise by name (D19). |
+| `finmag.Simulation(mesh, Ms, unit_length=1, name="unnamed", kernel="llg", integrator_backend="sundials", pbc=None, average=False, parallel=False)` | `mesh` is a `dolfinx.mesh.Mesh`. `pbc='1d'` (along x) or `'2d'` (x and y) makes the magnetisation periodic, on one MPI rank; see below (D19). `parallel=True` raises by name. |
 | `finmag.sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1, integrator_backend="sundials", A=None, K1=None, K1_axis=None, H_ext=None, demag_solver="FK", demag_solver_type=None, nx=None, ny=None, spacing_x=None, spacing_y=None, demag_solver_params=None, D=None, name="unnamed", pbc=None, sim_class=Simulation)` | one-call construction of the common setup |
 | `finmag.example.bar()`, `barmini()`, `nanowire()` | ported; meshes built with `dolfinx.mesh.create_box` |
 | `finmag.set_logging_level(level)` | dolfin-free (`finmag.util.logging_helpers`) |
+
+**Periodic boundaries** (`pbc=`): see
+[`periodic-boundaries.md`](periodic-boundaries.md), which also lists the changes
+from older versions. In short: opposite faces of the mesh must match; `sim.m` has
+one entry for each distinct node, so its columns are the nodes `sim.pbc.nodes`;
+and a demag needs tiles, which only the FMM chooses by itself.
 
 **Default integrator backend is native Sundials/CVODE** (D8), matching legacy.
 `integrator_backend="scipy"` is a fully supported explicit opt-in.
@@ -116,8 +121,9 @@ readback** (a DOLFINx 0.10 absence, not a missing port).
 | `CubicAnisotropy` | supported, incl. spatially varying `u1`/`u2` axes (greenfield: legacy crashed on any varying axis) |
 | `DMI`, `DMI_interfacial` | supported; `dmi_type='D2D'` raises by name (**D1**) |
 | `Zeeman`, `TimeZeeman`, `DiscreteTimeZeeman`, `OscillatingZeeman`, `TimeZeemanPython`, `DipolarField` | supported; `TimeZeemanPython` rejects a *vector-valued* `time_fun` by name (**D5**) |
-| `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default |
-| `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tile **pitch must be strictly larger than the mesh extent** (**D17**) |
+| `Demag` (Fredkin–Koehler) | supported, oracle-validated; the default. `solver_type='LU'` (`demag_solver_type='LU'` in `sim_with`) solves the Poisson problems directly with a factorisation reused from setup: usually much faster per step and exact to round-off, but memory- and setup-heavy on solid meshes beyond ~100,000 nodes |
+| `Demag(solver='FMM')` | supported, cross-checked against the dense FK matrix; for large boundaries: time and memory grow linearly with boundary nodes. `tol` (default 1e-6) is the largest error allowed at any boundary node (all are checked, for uniform magnetisation along +z), relative to the largest boundary potential; order, `theta`, `ncrit` and `quadrature` are tuned to it at setup and logged at INFO level, or can be fixed to repeat a run. Threaded, one MPI rank only. With `macrogeometry`, tiles far from the sample share one small grid, so their number hardly affects time or memory (1001×1001 costs as much as 5×5) and `tol` does not cover them (their error is about 1e-7 or less). Also `sim_with(demag_solver='FMM')`, with those settings in `demag_solver_params` |
+| `Demag` treecode / `MacroGeometry` | supported (analytic + cross-method); tiles may touch (the default) if the nodes on opposite faces of the mesh match, as in a box mesh; a mismatch raises `ValueError`. `sim_with` refuses overlapping tiles (**D17**) |
 | `ThinFilmDemag` | supported |
 | `Demag2D`, `FixedEnergyDW`, GCR | **not available** (M7, M6, M2) |
 
@@ -180,6 +186,8 @@ Read tolerances as *what was actually checked*, not as a general accuracy claim.
 | DMI | oracle + analytic | includes unit-length invariance |
 | Zeeman family | oracle + analytic | `DiscreteTimeZeeman` energy tracks the current field (**D3** fixed) |
 | FK demag | **oracle** | plus the analytic uniformly-magnetised-sphere check |
+| FMM demag | analytic + cross-method | `fmm_bem_test.py`: dense FK matrix, also periodic; 101×101 and 1001×1001 tiles vs the field at the centre of a square film (within 2% of its deviation from `H = -M`); closed-surface identity, uniformly magnetised sphere |
+| Periodic boundaries (`pbc=`) | legacy oracle + analytic + invariance | `util/pbc_test.py`: exchange and DMI fields and energies equal legacy's (`constrained_domain`) to 1e-10 in 2D and 3D; demag energy of a magnetisation wave converges to that of an infinite film; moving the state through the boundary moves the field and the dynamics with it |
 | Treecode / MacroGeometry demag | analytic + cross-method | 3×-tiled 20 nm cube vs a directly-meshed 60×20×20 nm bar: 0.08% in `Hx`, 0.011% in `Hz` (legacy bounds 1%/2%) |
 | Spatially varying parameters, regions | oracle + regression | |
 | Local STT (Slonczewski, Zhang-Li) | oracle + analytic + cross-backend | each mode alone; **nonlocal `LLG_STT` is absent** (M5) |
@@ -299,14 +307,19 @@ in FULL mode measures ~3161 s per relax simulation and ~8.8 h for its full
 bisection, against the script's own header comment claiming "~30 min" — a
 **~17.6× gap**.
 
-Root cause identified 2026-07-28: the port re-does `fem.form(...)` +
-`assemble_vector(...)` on **every field evaluation**
-(`src/finmag/energies/energy_base.py:183`), where legacy's default
+Root cause identified 2026-07-28: the port re-did `fem.form(...)` (now done once)
+and still does `assemble_vector(...)` on **every field evaluation**, where legacy's default
 `box-matrix-petsc` assembled the field operator **once** and then applied it
 (`b5015c5a:src/finmag/energies/energy_base.py:214-222`); the numpy RHS versus
 the compiled `Equation` backend (**M3**) compounds it.
 
-The fix is planned, not done:
+Measured directly, one right-hand side with the default dense demag takes 1.8
+times as long as legacy's at 20787 dofs
+([`performance.md`](performance.md#measured-against-legacy-2026-10-09)). Demag is
+most of the time of a typical run, and `solver_type='LU'` and `Demag(solver='FMM')`
+reduce it: see [the timings](performance.md#demag-solvers-compared-2026-12-24).
+
+The rest of the fix is planned, not done:
 [`plans/2026-07-28-post-sr1-performance.md`](plans/2026-07-28-post-sr1-performance.md)
 rebuilds the precompute as an *internal* optimisation of `box-assemble`
 semantics — it does **not** resurrect the removed legacy method names (D32
@@ -381,13 +394,11 @@ Part of the full-parity target. Not available in SR1; not dropped.
 | Normal modes, eigensolvers, ringdown, FFT/PSD | C17 |
 | Legacy NEB / path methods | C18 |
 | General MPI time stepping | C19 |
-| `Simulation(pbc='1d'/'2d')` function-space periodicity — *blocked*: no `dolfinx_mpc` in the environment, and DOLFINx 0.10 has no `constrained_domain` | **D19** |
 | Nonlocal `LLG_STT` spin-accumulation model | **M5** |
 | `DMI(dmi_type='D2D')` | **D1** |
 | `TimeZeemanPython` vector-valued `time_fun` | **D5** |
 | `Demag2D` | **M7** |
 | Treecode factory selector via `sim_with(demag_solver='Treecode')` | C07 |
-| Coincident-node BEM fix (touching macro-geometry tiles) | **D17** |
 | XDMF/VTK **function readback**; `Field.__add__`; region/submesh *field* output (`get_submesh`, `get_field_as_dolfin_function(region=...)`) | C04, C12 |
 | ~~`Simulation.shutdown()` / `instances_delete_all_others()` / `close_logfile()`~~ **FIXED 2026-07-28 (CI T3, `f12cf995`)** | **D24** |
 | ~~`get_field_as_dolfin_function` UFL-bool crash~~ **FIXED 2026-07-28 (CI T4, `a86fb294`)** | **D26** |
@@ -439,10 +450,10 @@ NotImplementedError: snapshot: VTK output (use save_vtk) is not part of the
 core DOLFINx Simulation port (deferred, see dev/dolfinx/porting_map.md).
 ```
 
-Same for `pbc=`, `parallel=True`, `sllg`/`llg_stt` kernels,
+Same for `parallel=True`, `sllg`/`llg_stt` kernels,
 `run_normal_modes_computation`, `get_submesh`, `render_scene`, `plot_mesh`,
-region-restricted saves/probes, non-FK `demag_solver=`, touching macro-geometry
-pitch, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
+region-restricted saves/probes, `demag_solver=` other than `'FK'` or `'FMM'`, overlapping macro-geometry
+tiles, `DMI(dmi_type='D2D')`, removed energy `method=` names, `FixedEnergyDW`,
 and the top-level `finmag.NormalModeSimulation` /
 `finmag.normal_mode_simulation` / `example.sphere_inside_airbox` /
 `example.normal_modes` attributes. `src/finmag/tests/test_deferred_surfaces.py`

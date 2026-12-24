@@ -182,6 +182,7 @@ double solid_angle_single_reduced(double *p, double *x1, double *x2, double *x3,
   
 }
 
+#define TOUCH 1e-9
 void boundary_element(double *xp, double *y1, double *y2, double *y3, double *res, double *T) {
 
     int i;
@@ -205,14 +206,32 @@ void boundary_element(double *xp, double *y1, double *y2, double *y3, double *re
       res[i]=0;
     }
 
-    omega = solid_angle_single(xp, x1, x2, x3);
-
-    if (omega == 0.0) {
-        if (norm(T)>0){
-        	omega = solid_angle_single_reduced(xp, x1, x2, x3, T, res);
+    /* xp + T and x are rounded, so neither a node of a touching copy nor a triangle in the plane of xp
+       gives exactly zero: compare with a tolerance relative to the triangle's size. */
+    {
+        double e1[3], e2[3], n[3], r[3], size, height;
+        for (i = 0; i < 3; i++) { e1[i] = x2[i] - x1[i]; e2[i] = x3[i] - x1[i]; }
+        size = fmax(norm(e1), norm(e2));
+        double *corner[3] = {x1, x2, x3};
+        int c, touches = 0;
+        for (c = 0; c < 3; c++) {
+            for (i = 0; i < 3; i++) r[i] = corner[c][i] - xp[i];
+            if (norm(r) <= TOUCH * size) {
+                for (i = 0; i < 3; i++) corner[c][i] = xp[i];
+                touches = 1;
+            }
         }
-       return;
+        if (touches) {
+            if (norm(T) > 0) solid_angle_single_reduced(xp, x1, x2, x3, T, res);
+            return;
+        }
+        cross(e1, e2, n);
+        for (i = 0; i < 3; i++) r[i] = x1[i] - xp[i];
+        height = fabs(dot(n, r)) / norm(n);
+        if (height <= TOUCH * size) return;   /* in its plane: no solid angle */
     }
+    omega = solid_angle_single(xp, x1, x2, x3);
+    if (omega == 0.0) return;
 
     for (i = 0; i < 3; i++) {
         rhov1[i] = x1[i] - xp[i];

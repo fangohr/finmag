@@ -189,8 +189,71 @@ confirmed to fail with the wrong zeroing and pass with the right one.
 - **The gradient assembly** (1.55 ms) is linear in `phi`, so the same
   precomputed-operator treatment applies as for the energy terms.
 - **The dense BEM matvec** (2.95 ms) is inherent to the dense Fredkin-Koehler
-  operator; `TreecodeBEM` already exists as the approximate alternative, so
-  this is a user choice rather than an optimisation.
+  operator; `Demag(solver='FMM')` and `TreecodeBEM` are the approximate
+  alternatives, so this is a user choice rather than an optimisation.
+
+## Demag solvers compared (2026-12-24)
+
+### Which one to use
+
+| Settings in `sim_with` | Use it for |
+|---|---|
+| `demag_solver='FMM', demag_solver_type='LU'` | thin films and other meshes with more than a few thousand boundary nodes |
+| `demag_solver_type='LU'` | smaller meshes |
+| `demag_solver='FMM'` | solid meshes above roughly 100,000 nodes, where `'LU'` needs a lot of memory |
+| neither (default) | solid meshes with few boundary nodes, if memory is short |
+
+`'LU'` replaces the Krylov solves by a factorisation reused from setup. The FMM
+replaces the dense boundary matrix, whose time and memory grow with the square of
+the number of boundary nodes.
+
+### Standard Problem 4
+
+A 500×125×3 nm film on 4 nm cells: 24,000 tetrahedra, 8,316 boundary nodes.
+Each solver simulates 0.5 ns from the same relaxed state.
+
+| | Setup | 0.5 ns | of which demag | Demag fields | Time per field |
+|---|---|---|---|---|---|
+| Dense, Krylov (default) | 2.7 s | 453 s | 418 s | 4,414 | 95.2 ms |
+| Dense, LU | 2.7 s | 393 s | 361 s | 3,881 | 93.3 ms |
+| FMM, LU | 4.5 s | 84 s | 45 s | 4,382 | 10.0 ms |
+
+The averages of the three runs differ by at most 5.1e-6 at any time.
+
+### The same film in an array, 0.2 ns, with LU
+
+| Tiles | Solver | Setup | 0.2 ns | of which demag | Time per field |
+|---|---|---|---|---|---|
+| 1 | FMM | 4.8 s | 27 s | 15 s | 9.8 ms |
+| 5×5 | dense | 14.6 s | 100 s | 91 s | 92.9 ms |
+| 5×5 | FMM | 5.6 s | 42 s | 27 s | 15.9 ms |
+| 1001×1001 | FMM | 7.6 s | 42 s | 27 s | 16.1 ms |
+
+### The field is reused in the integrator's inner iterations
+
+CVODE's Krylov iterations ask for the product of the Jacobian with a vector. Each
+one recalculated the effective field of the current state, which the last
+right-hand side had just calculated. It is now reused if the time, the state and
+its dm/dt are all unchanged. The field of each energy is also compiled only once.
+
+| | Before | After |
+|---|---|---|
+| Standard Problem 4: dense, Krylov (default) | 1,351 s | 453 s |
+| Standard Problem 4: dense, LU | 1,242 s | 393 s |
+| Standard Problem 4: FMM, LU | 259 s | 84 s |
+| 5×5 array: dense, LU | 355 s | 100 s |
+| 5×5 array: FMM, LU | 113 s | 42 s |
+
+These are single runs on the CPU of an Apple Silicon Mac (12 cores), with other
+processes using a few cores at times. The scripts are `std_prob_4.py` and
+`film_array.py` in [`dev/dolfinx/fmm`](../dev/dolfinx/fmm). None of these runs has
+been compared with legacy's run time.
+
+### What is left
+
+With the dense matrix, about 90% of the time is its matrix-vector product. With the
+FMM the time is spread over the FMM itself, the rest of the demag, the assembly of
+the exchange field (on one core) and the integrator's iterations.
 
 ## Measured against legacy (2026-10-09)
 

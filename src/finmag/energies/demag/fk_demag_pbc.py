@@ -89,6 +89,22 @@ class MacroGeometry(object):
         return sizes[0], sizes[1]
 
 
+def check_row_sums(sums, tol):
+    """Refuse a periodic boundary operator whose rows do not sum to -1.
+
+    They do for any arrangement of closed surfaces around the sample. It fails
+    if tiles overlap, or touch with meshes that do not match: a node on a
+    neighbour's face must coincide with one of its nodes.
+    """
+    error = np.abs(np.asarray(sums) + 1.0).max()
+    if not error <= tol:
+        raise ValueError(
+            "The periodic demag matrix is wrong by up to {:.1g}: tiles overlap, "
+            "or touch with meshes that do not match. Touching tiles need the "
+            "same nodes on opposite faces of the sample; otherwise leave a "
+            "small gap, e.g. a pitch of extent * (1 + 1e-6).".format(error))
+
+
 def build_periodic_bem(coords, cells, bsa, Ts):
     """Assemble the periodic Fredkin-Koehler dense BEM.
 
@@ -117,6 +133,8 @@ def build_periodic_bem(coords, cells, bsa, Ts):
 
     diag = np.arange(n)
     bm[diag, diag] += np.asarray(bsa, dtype=np.float64)
+    if len(Ts) > 1:
+        check_row_sums(bm.sum(axis=1), 1e-6)
     return bm
 
 
