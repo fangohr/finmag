@@ -23,8 +23,9 @@ the Task 11a golden BEM matrix in ``test_fk_demag_dolfinx.py``.
 Deliberate deviations from the legacy module (documented in
 ``transition-notes.org`` and ``dev/dolfinx/porting_map.md``):
 
-- ``solver_type='LU'`` is deferred and raises ``NotImplementedError`` by name;
-  only the Krylov path is ported. ``macrogeometry`` (periodic ``MacroGeometry``
+- ``solver_type='LU'`` factorises each matrix once at setup and reuses it, as
+  legacy did, but by MUMPS Cholesky (the matrices are symmetric) with one
+  grounded node in the singular Neumann matrix. ``macrogeometry`` (periodic ``MacroGeometry``
   demag) and the ``Treecode`` solver are ported in Task 23 on top of the native
   ``treecode_bem`` Cython BEM kernels; ``Demag2D`` and the ``GCR`` solver still
   raise by name through the ``Demag`` factory.
@@ -89,8 +90,55 @@ def _ksp(matrix, method, preconditioner, tol_params, nullspace=None):
     return ksp
 
 
+def _cholesky(matrix):
+    """Factorise a symmetric positive definite ``matrix`` once, for reuse."""
+    matrix.setOption(PETSc.Mat.Option.SPD, True)
+    ksp = PETSc.KSP().create(matrix.getComm())
+    ksp.setOperators(matrix)
+    ksp.setType("preonly")
+    ksp.getPC().setType("cholesky")
+    ksp.getPC().setFactorSolverType("mumps")
+    ksp.setErrorIfNotConverged(True)
+    ksp.setUp()
+    return ksp
+
+
+class _NeumannCholesky:
+    """Direct solver for the pure-Neumann matrix, singular up to a constant.
+
+    Grounding one node makes the matrix definite. Which constant that selects
+    is arbitrary, so the mean is removed afterwards; this also keeps phi_1
+    small before it goes through an approximate boundary operator (Treecode).
+    """
+
+    def __init__(self, matrix, nullspace):
+        self._nullspace = nullspace
+        self._grounded = [0] if matrix.getComm().rank == 0 else []
+        matrix = matrix.copy()
+        matrix.zeroRowsColumns(self._grounded, 1.0)
+        self._ksp = _cholesky(matrix)
+
+    def solve(self, b, x):
+        for row in self._grounded:
+            b.setValue(row, 0.0)
+        b.assemble()
+        self._ksp.solve(b, x)
+        self._nullspace.remove(x)
+
+
 class FKDemag(object):
-    """Fredkin-Koehler hybrid FEM/BEM demagnetising field (DOLFINx port)."""
+    """Fredkin-Koehler hybrid FEM/BEM demagnetising field (DOLFINx port).
+
+    ``solver_type`` selects how the two Poisson problems are solved:
+
+    - ``'Krylov'`` (default): iteratively, to the tolerances in ``parameters``;
+    - ``'LU'``: directly, to round-off, reusing a factorisation made at setup.
+      ``parameters`` is ignored. Usually much faster per evaluation, but setup
+      time and memory grow quickly on solid 3D meshes: about 15 s and 600 MB
+      per matrix (there are two) at 100,000 nodes.
+
+    ``None`` reads ``[demag] solver_type`` from ``.finmagrc``, else 'Krylov'.
+    """
 
     def __init__(self, name="Demag", thin_film=False, macrogeometry=None,
                  solver_type=None, parameters=None):
@@ -121,7 +169,7 @@ class FKDemag(object):
         # Mirror the legacy behaviour of falling back to the '.finmagrc'
         # 'demag'/'solver_type' option when the kwarg is not given, so a user
         # config requesting a non-default solver is never silently ignored;
-        # a config option other than 'Krylov'/'None' fails loudly by name,
+        # a config option other than 'Krylov'/'LU'/'None' fails loudly by name,
         # exactly like the explicit kwarg path below. [Claude Sonnet 5]
         effective_solver_type = solver_type
         if effective_solver_type is None:
@@ -133,17 +181,13 @@ class FKDemag(object):
                 # that the same as not setting it at all.
                 effective_solver_type = 'Krylov'
 
-        if str(effective_solver_type).lower() == "lu":
-            raise NotImplementedError(
-                "FKDemag solver_type='LU' is deferred in the DOLFINx port; "
-                "use the Krylov solver (solver_type=None or 'Krylov')"
-            )
-        if str(effective_solver_type).lower() != "krylov":
+        self._direct = str(effective_solver_type).lower() == "lu"
+        if not self._direct and str(effective_solver_type).lower() != "krylov":
             raise NotImplementedError(
                 "FKDemag solver_type={!r} (from explicit kwarg or the "
                 "'demag'/'solver_type' .finmagrc option) is not implemented "
-                "in the DOLFINx port; only the Krylov solver is ported "
-                "(solver_type=None or 'Krylov')".format(effective_solver_type)
+                "in the DOLFINx port; use 'Krylov' or "
+                "'LU'".format(effective_solver_type)
             )
         self.solver_type = solver_type
 
@@ -245,13 +289,18 @@ class FKDemag(object):
         # integral to assemble (register P1).
         self._b2 = fem_petsc.create_vector(self.S1)
 
-        self._poisson_solver = _ksp(
-            self._A_neumann, self.parameters["phi_1_solver"],
-            self.parameters["phi_1_preconditioner"], self.parameters["phi_1"],
-            nullspace=self._nullspace)
-        self._laplace_solver = _ksp(
-            self._A_dirichlet, self.parameters["phi_2_solver"],
-            self.parameters["phi_2_preconditioner"], self.parameters["phi_2"])
+        if self._direct:
+            self._poisson_solver = _NeumannCholesky(
+                self._A_neumann, self._nullspace)
+            self._laplace_solver = _cholesky(self._A_dirichlet)
+        else:
+            self._poisson_solver = _ksp(
+                self._A_neumann, self.parameters["phi_1_solver"],
+                self.parameters["phi_1_preconditioner"], self.parameters["phi_1"],
+                nullspace=self._nullspace)
+            self._laplace_solver = _ksp(
+                self._A_dirichlet, self.parameters["phi_2_solver"],
+                self.parameters["phi_2_preconditioner"], self.parameters["phi_2"])
 
     def _setup_bem(self, coords, cells, b2g):
         """Build the boundary-element operator (base: dense FK or periodic BEM).
