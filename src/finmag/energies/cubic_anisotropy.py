@@ -4,6 +4,7 @@ import numpy as np
 import ufl
 from aeon import timer
 from dolfinx import fem
+from mpi4py import MPI
 from ufl import TestFunction, dx, inner
 
 from finmag.field import Field, assemble_owned
@@ -188,20 +189,21 @@ class CubicAnisotropy(EnergyBase):
             # deliberately-fixed K2 hz typo). For constant K it equals the
             # scalar, preserving the constant-K native oracle match (measured
             # ~1e-15 relative error, asserted at the fixture's rtol=1e-11).
-            scalar_test = TestFunction(self.S1)
-            self._K1_nodal = (
-                assemble_owned(self.K1.f * scalar_test * dx, self.S1)
-                / self.nodal_volume_S1
-            )
-            self._K2_nodal = (
-                assemble_owned(self.K2.f * scalar_test * dx, self.S1)
-                / self.nodal_volume_S1
-            )
-            self._K3_nodal = (
-                assemble_owned(self.K3.f * scalar_test * dx, self.S1)
-                / self.nodal_volume_S1
-            )
+            self._nodal_constants_of = None
+            self._update_nodal_constants()
         return self
+
+    def _update_nodal_constants(self):
+        """Recompute the per-node K arrays if K1, K2 or K3 have changed."""
+        values = np.array([K.f.x.array for K in (self.K1, self.K2, self.K3)])
+        changed = not np.array_equal(values, self._nodal_constants_of)
+        if self.m.mesh().comm.allreduce(changed, op=MPI.LOR):
+            scalar_test = TestFunction(self.S1)
+            self._K1_nodal, self._K2_nodal, self._K3_nodal = (
+                assemble_owned(K.f * scalar_test * dx, self.S1)
+                / self.nodal_volume_S1
+                for K in (self.K1, self.K2, self.K3))
+            self._nodal_constants_of = values
 
     def _compute_field_raw(self):
         """Dispatch the raw (backend-order) field by discretisation flag.
@@ -261,6 +263,7 @@ class CubicAnisotropy(EnergyBase):
         # Per-node mass-lumped K arrays (aligned with ``m_nodes`` rows: the S1
         # scalar and S3 blocked-vector CG1 spaces enumerate vertices
         # identically). For constant K these are uniform.
+        self._update_nodal_constants()
         K1 = self._K1_nodal
         K2 = self._K2_nodal
         K3 = self._K3_nodal
