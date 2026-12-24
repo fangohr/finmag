@@ -31,10 +31,19 @@ intermediate stage, rather than reproducing the exact Debian-snapshot
 worth reproducing bit-for-bit once a modern conda-forge package covered
 the same workflows.
 
-The same approach carried through to DOLFINx: the `dolfinx` pixi
-environment resolves DOLFINx 0.10.0 on Python 3.12, and
-`pixi run -e dolfinx dolfinx-install-editable` plus `dolfinx-native-build`
-is now the entire install procedure (see [docs/INSTALL.md](INSTALL.md)). A
+The same approach carried through to DOLFINx: the pixi environment
+resolves DOLFINx 0.10.0 on Python 3.12, and
+`pixi run dolfinx-install-editable` plus `dolfinx-native-build`
+is now the entire install procedure (see [docs/INSTALL.md](INSTALL.md)).
+
+For a while `pixi.toml` carried two environments: the FEniCS-2019 stack as
+`default` and DOLFINx as `dolfinx`, which every command had to name with
+`-e dolfinx`. Once the port was on `main`, nothing there could run on the
+FEniCS-2019 stack any more, so the owner decided (2026-12-22) to remove it and
+make DOLFINx the single, default environment, with no `dolfinx` alias. The
+FEniCS-2019 stage stays reachable at the `python3` tag, and the legacy oracle
+(`dev/bin/run-legacy-oracle`) is unaffected because it runs at its frozen
+commit with that commit's own `pixi.toml`. A
 container remains available for the historical Python-2 code (`doc/`,
 `install/`, `binder/`), but is no longer required to run current finmag.
 

@@ -1,7 +1,10 @@
 # Installing and running the DOLFINx port
 
-This is the install guide for `src/finmag`, the Python 3.12 / `fenics-dolfinx`
-port on branch `dolfinx-parity`. Supported platforms: Linux (x86-64,
+This is the install guide for `src/finmag` on `main`: the Python 3.12 /
+`fenics-dolfinx` port. The pixi workspace has a single environment, the
+default one, and it is DOLFINx; there is no FEniCS-2019 environment on `main`
+any more (for that, check out the `python3` tag, see the top-level
+[README](../README.md)). Supported platforms: Linux (x86-64,
 `linux-64`) and macOS on Apple Silicon (`osx-arm64`); CI runs the full
 verifier on both (`test-fast`, `test-macos`).
 
@@ -15,9 +18,9 @@ fails.
 The same three commands work on Linux and on macOS (Apple Silicon):
 
 ```sh
-pixi run -e dolfinx setup   # steps 1-4 below: environment, editable install, native build, provenance check
-pixi run -e dolfinx demo    # a small simulation (examples/quickstart/barmini.py), about a minute
-pixi run -e dolfinx test    # dev/bin/verify-dolfinx-m5: the 33 gates CI runs, about 15 minutes
+pixi run setup   # steps 1-4 below: environment, editable install, native build, provenance check
+pixi run demo    # a small simulation (examples/quickstart/barmini.py), about a minute
+pixi run test    # dev/bin/verify-dolfinx-m5: the 32 gates CI runs, about 15 minutes
 ```
 
 `setup` can be re-run at any time; it only rebuilds what changed. The rest of
@@ -33,17 +36,22 @@ The only supported install path is a regular **editable** install via
 [pixi](https://pixi.sh) and `pyproject.toml` (setuptools, src-layout) — there
 is no published wheel (see [Packaging notes](#packaging-notes)).
 
-1. Create/sync the `dolfinx` pixi environment (conda-forge `fenics-dolfinx`,
+You need **pixi 0.68 or newer** (check with `pixi --version`, update with
+`pixi self-update`): `pixi.lock` uses lock-file format v7, and `pixi.toml`
+says so (`requires-pixi`), so an older pixi stops with a clear message
+instead of rewriting the lock file. CI uses pixi 0.87.0.
+
+1. Create/sync the pixi environment (conda-forge `fenics-dolfinx`,
    `mpi4py`, `petsc4py`, `sundials`, the native build toolchain, …):
 
    ```sh
-   pixi install -e dolfinx
+   pixi install
    ```
 
 2. Install `finmag` into that environment as an editable package:
 
    ```sh
-   pixi run -e dolfinx dolfinx-install-editable
+   pixi run dolfinx-install-editable
    ```
 
    `--no-deps`: numpy/scipy/the FEM stack/SUNDIALS come from the conda/pixi
@@ -55,7 +63,7 @@ is no published wheel (see [Packaging notes](#packaging-notes)).
    `treecode_bem`) via `native/Makefile`:
 
    ```sh
-   pixi run -e dolfinx dolfinx-native-build
+   pixi run dolfinx-native-build
    ```
 
    Optional up front — `finmag.native` triggers the same `make` as an import
@@ -66,13 +74,8 @@ is no published wheel (see [Packaging notes](#packaging-notes)).
    installed copy:
 
    ```sh
-   pixi run -e dolfinx dolfinx-provenance-check
+   pixi run dolfinx-provenance-check
    ```
-
-A `PYTHONPATH=src` fallback (the earlier transitional workaround, see
-`docs/archive/transition-notes.org`) is kept as a single pixi task,
-`dolfinx-src-import-pythonpath-fallback`, exercised by the verifier below; it
-is not a supported alternative to steps 1–4.
 
 ## Verify the install
 
@@ -80,17 +83,14 @@ is not a supported alternative to steps 1–4.
 dev/bin/verify-dolfinx-m5
 ```
 
-Expect **33/33 green**. This performs the editable install, native build and
-provenance check itself, then runs the 33 focused port gates — do not re-run
+Expect **32/32 green**. This performs the editable install, native build and
+provenance check itself, then runs the 32 focused port gates — do not re-run
 steps 1–4 redundantly unless you are diagnosing an install/build failure. See
 `testing.md` (arrives with the restructure) for what each gate means and the
 other CI lanes.
 
 ## macOS notes
 
-- Only the `dolfinx` environment exists on macOS; the `default` environment
-  (the legacy FEniCS-2019 stack) is `linux-64` only. Always pass
-  `-e dolfinx` to `pixi install` and `pixi run`.
 - The native build uses the environment's own `clang++`, and finds the macOS
   SDK through `xcrun`, so the Xcode Command Line Tools must be installed
   (`xcode-select --install`). Check with `xcrun --sdk macosx --show-sdk-path`.
@@ -104,7 +104,7 @@ other CI lanes.
   gmsh meshes the same geometry slightly differently on arm64, so the FK
   demag sphere tests use a frozen Linux mesh (register **D35**), and the
   touching-tile periodic-demag defect (P2.2a) does not reproduce on macOS
-  (register **D36**). All 33 gates pass on macOS; the core physical-time
+  (register **D36**). All 32 gates pass on macOS; the core physical-time
   smoke (`dolfinx-src-core-smoke`) reproduces the Linux `m_average`
   bit for bit on an Apple Silicon Mac; one earlier `macos-15` CI run
   differed from it in the last digit of one component.
@@ -130,7 +130,7 @@ finmag.sim_with(mesh, Ms, m_init, A=..., K1=..., K1_axis=..., H_ext=...,
 ```
 
 where `mesh` is a `dolfinx.mesh.Mesh`. `examples/` holds the converted
-examples; `pixi run -e dolfinx dolfinx-src-examples-pytest` runs the fast lane
+examples; `pixi run dolfinx-src-examples-pytest` runs the fast lane
 of them (see `testing.md` for the heavy `FINMAG_EXAMPLE_FULL=1` lane).
 
 ## Packaging notes
@@ -177,8 +177,8 @@ The Makefile now accepts a `python-config` only when its `--prefix` matches the
 active interpreter's `sys.prefix`, and otherwise derives the flags from
 `sysconfig`. To check what your build will use:
 
-    pixi run -e dolfinx make -C native print-PYTHON_CONFIG_EXISTS   # 0 = fallback
-    pixi run -e dolfinx make -C native print-CFLAGS_PYTHON
+    pixi run make -C native print-PYTHON_CONFIG_EXISTS   # 0 = fallback
+    pixi run make -C native print-CFLAGS_PYTHON
 
 `CFLAGS_PYTHON` must name this environment's `include/pythonX.Y` and
 `-lpythonX.Y`, never a path under `/usr`. (On macOS there is no
@@ -187,8 +187,8 @@ resolve the Python symbols from the interpreter that imports them.) After any to
 from scratch — the object tree is keyed on the Python prefix, not on the flags,
 so a flag-only change does not invalidate it:
 
-    pixi run -e dolfinx make -C native clean
-    pixi run -e dolfinx dolfinx-native-build
+    pixi run make -C native clean
+    pixi run dolfinx-native-build
 
 ## Next steps
 

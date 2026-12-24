@@ -28,7 +28,7 @@ files, ``b5015c5a``), so a reviewer can check off every master function
 without re-deriving it. All four ancestor files are still physically present
 in the tree, essentially unmodified (only Python-2->3 import/print fixups,
 see ``git diff b5015c5a`` on each), and were re-run directly under
-``pixi run -e dolfinx`` as part of this accounting -- so "covered-elsewhere"
+``pixi run`` as part of this accounting -- so "covered-elsewhere"
 below means "verified passing there just now", not "assumed still valid".
 
 1) ``src/finmag/tests/test_restart_simulation.py`` (1 function, tutorial-style):
