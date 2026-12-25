@@ -183,8 +183,15 @@ def compute_field(mesh, nx=1, ny=1, m0=(1, 0, 0), pbc=None):
 # in a different form: the touching film's BEM is finite with row sums off by
 # 2.5, and the touching cube's has 4 non-finite entries (linux-64: the other way
 # round). So the xfails are non-strict there too, but the defect pin still runs.
-# Not caused by FMA, optimisation level, mesh coordinates or triangle vertex
-# order (all checked on linux-aarch64). [Claude Opus 5.6]
+# Not caused by FMA, optimisation level or triangle vertex order (checked on
+# linux-aarch64). [Claude Opus 5.6]
+#
+# The defect IS sensitive to the boundary coordinates, on linux-aarch64 and
+# linux-64 alike: replacing the tabulated CG1 dof coordinates that
+# boundary_bem_arrays returns by the original mesh vertices (a change of at
+# most 7.1e-15) makes both touching-tile BEMs finite with row sums -1 to
+# ~3e-15. Why the platforms differ is still open. Register D36.
+# [Claude Opus 5.5]
 _PBC_DEFECT_AS_ON_LINUX_64 = (
     sys.platform != "darwin" and platform.machine() != "aarch64")
 _PBC_DEFECT_STRICT = _PBC_DEFECT_AS_ON_LINUX_64
@@ -658,10 +665,13 @@ def _bem_is_defective(bem):
     """Non-finite entries, or a broken row-sum identity (sum_j B_ij == -1).
 
     Which of the two the P2.2a defect produces for a given mesh depends on the
-    platform (register D36). [Claude Opus 5.6]
+    platform (register D36). [Claude Opus 5.6] The row-sum tolerance is the
+    same absolute 1e-9 as the other row-sum checks in this file; a healthy BEM
+    meets it with ~1e-15 to spare, and a looser cutoff (0.5) missed row-sum
+    errors of ~0.07. [Claude Opus 5.5]
     """
     return bool(not np.all(np.isfinite(bem))
-                or np.abs(bem.sum(axis=1) + 1.0).max() > 0.5)
+                or np.abs(bem.sum(axis=1) + 1.0).max() > 1e-9)
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a coincident-node defect does not reproduce on osx-arm64 (register D36)")
