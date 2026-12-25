@@ -12,6 +12,7 @@ Marc-Antonio Bisotti<sup>1</sup>, Marijan Beg<sup>1,2</sup>, Weiwei Wang<sup>1</
 | --- | --- |
 | Tests | [![test-fast](https://github.com/fangohr/finmag/workflows/test-fast/badge.svg)](https://github.com/fangohr/finmag/actions) |
 |       | [![test-macos](https://github.com/fangohr/finmag/workflows/test-macos/badge.svg)](https://github.com/fangohr/finmag/actions) |
+|       | [![test-linux-arm](https://github.com/fangohr/finmag/workflows/test-linux-arm/badge.svg)](https://github.com/fangohr/finmag/actions) |
 |       | [![docker-image](https://github.com/fangohr/finmag/workflows/docker-image/badge.svg)](https://github.com/fangohr/finmag/actions) |
 | Binder | [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/fangohr/finmag/HEAD?filepath=binder%2Findex.ipynb) |
 | License | [![License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause) |
@@ -28,7 +29,7 @@ For production computation, use either the python3 version with dolfin 2019 or t
 
 ### Install, test and run a simulation (Linux and macOS)
 
-The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64)**, and CI tests both. The commands are the same on both systems.
+The `main` branch runs on **Linux (x86-64 and 64-bit Arm)** and **macOS on Apple Silicon (arm64)**, and CI tests all three. The commands are the same on every system. Linux on Arm covers, for example, a Linux container on an Apple Silicon Mac; clone finmag inside the container rather than sharing a macOS checkout with it (see [docs/INSTALL.md](docs/INSTALL.md#linux-on-arm-notes)).
 
 1. Install [pixi](https://pixi.sh), version 0.68 or newer (check with `pixi --version`; update with `pixi self-update`). On macOS, also install the Xcode Command Line Tools if you have not already (`xcode-select --install`): the native extensions are compiled with them.
 

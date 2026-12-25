@@ -26,12 +26,15 @@ recorded owner decision, not an informal note.
 
 ## 1. Install and first simulation
 
-**Platforms:** Linux (`linux-64`) and macOS on Apple Silicon (`osx-arm64`).
-CI runs the 32 gates on both. On macOS see the
+**Platforms:** Linux (`linux-64`), Linux on 64-bit Arm (`linux-aarch64`)
+and macOS on Apple Silicon (`osx-arm64`). CI runs the 32 gates on all three.
+On linux-aarch64 see the [Linux on Arm notes](INSTALL.md#linux-on-arm-notes).
+On macOS see the
 [macOS notes](INSTALL.md#macos-notes) (Xcode Command Line Tools; `TMPDIR`
 for MPI) and register rows **D35** (frozen sphere mesh in the FK demag
-sphere tests) and **D36** (the P2.2a periodic-demag defect does not
-reproduce on macOS).
+sphere tests) and **D36** (on macOS the two touching-tile periodic-demag
+field tests pass, but the touching-film analytic test is still an expected
+failure; whether the P2.2a defect is absent there is open).
 
 ```bash
 pixi install                       # solve/sync the environment

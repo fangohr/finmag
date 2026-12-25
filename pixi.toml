@@ -3,11 +3,12 @@ name = "finmag"
 version = "0.1.0"
 description = "Finmag on DOLFINx (FEniCSx)"
 channels = ["conda-forge"]
-# There is a single (default) environment: the DOLFINx port, on linux-64 and
-# osx-arm64. The FEniCS-2019 environment was removed; the legacy code runs
+# There is a single (default) environment: the DOLFINx port, on linux-64,
+# linux-aarch64 (64-bit Arm Linux, e.g. a container on an Apple Silicon Mac)
+# and osx-arm64. The FEniCS-2019 environment was removed; the legacy code runs
 # only at the frozen oracle commit via dev/bin/run-legacy-oracle, which uses
 # that commit's own pixi.toml. [Claude Opus 5.5]
-platforms = ["linux-64", "osx-arm64"]
+platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 # pixi.lock uses lock-file format v7, which pixi reads from 0.68 on. Older
 # pixi fails with --locked and, without it, silently re-solves and rewrites
 # pixi.lock in the old v6 format; this makes it stop with a clear message
@@ -64,8 +65,9 @@ python-gmsh = "*"
 cython = "*"
 h5py = ">=3.16.0,<4"
 # Pin the MPI implementation and BLAS flavour that the linux-64 lock already
-# uses, so osx-arm64 gets the same pair instead of the solver's per-platform
-# default (it otherwise picks a different MPI and BLAS on each platform).
+# uses, so osx-arm64 and linux-aarch64 get the same pair instead of the
+# solver's per-platform default (it otherwise picks a different MPI and BLAS
+# on each platform).
 # Numerical differences between platforms then come only from the compiler
 # and CPU, not from swapped libraries.
 openmpi = "*"
@@ -276,10 +278,10 @@ dolfinx-src-comparison-pytest = "WRITE_FINMAG_VERSION=0 PYTHONDONTWRITEBYTECODE=
 # (owner decision 2026-07-27). Gated lanes stay the dolfinx-src-*-pytest tasks.
 dolfinx-src-suite-inventory = "PYTHONDONTWRITEBYTECODE=1 python -m pytest -q src/finmag examples --continue-on-collection-errors -p no:cacheprovider --color=no"
 # User-facing entry points, named in README.md and docs/INSTALL.md. The same
-# commands work on linux-64 and osx-arm64. `setup` is idempotent (a second
-# run only re-registers the editable install). `demo` needs `setup` to have
-# run once; it does not run it itself, so its output is only the
-# simulation's. [Claude Opus 5.5]
+# commands work on linux-64, linux-aarch64 and osx-arm64. `setup` is
+# idempotent (a second run only re-registers the editable install). `demo`
+# needs `setup` to have run once; it does not run it itself, so its output is
+# only the simulation's. [Claude Opus 5.5]
 setup = { depends-on = ["dolfinx-install-editable", "dolfinx-native-build", "dolfinx-provenance-check"], description = "Install finmag (editable) and build its native extensions" }
 test = { cmd = "dev/bin/verify-dolfinx-m5", description = "Run the 32 focused gates (what CI runs)" }
 demo = { cmd = "python examples/quickstart/barmini.py", description = "Run a small simulation (barmini, about a minute)" }
