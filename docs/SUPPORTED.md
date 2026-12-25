@@ -32,8 +32,9 @@ On linux-aarch64 see the [Linux on Arm notes](INSTALL.md#linux-on-arm-notes).
 On macOS see the
 [macOS notes](INSTALL.md#macos-notes) (Xcode Command Line Tools; `TMPDIR`
 for MPI) and register rows **D35** (frozen sphere mesh in the FK demag
-sphere tests) and **D36** (the P2.2a periodic-demag defect does not
-reproduce on macOS).
+sphere tests) and **D36** (on macOS the two touching-tile periodic-demag
+field tests pass, but the touching-film analytic test is still an expected
+failure; whether the P2.2a defect is absent there is open).
 
 ```bash
 pixi install                       # solve/sync the environment

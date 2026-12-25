@@ -674,6 +674,22 @@ def _bem_is_defective(bem):
                 or np.abs(bem.sum(axis=1) + 1.0).max() > 1e-9)
 
 
+def test_bem_is_defective_flags_small_row_sum_errors():
+    """`_bem_is_defective` must flag a row-sum error of 0.068 (row sum -0.932),
+    the size measured in the test_field_1d/2d matrices on linux-aarch64, which
+    the defect pin's fixtures do not exercise (their errors are ~1 or
+    non-finite). A row summing to -1 within round-off is healthy.
+    [Claude Opus 5.5]"""
+    healthy = np.array([[-0.75, -0.25], [-0.5, -0.5 + 1e-15]])
+    assert not _bem_is_defective(healthy)
+    off = healthy.copy()
+    off[1, 1] += 0.068                      # row sum -0.932
+    assert _bem_is_defective(off)
+    nan = healthy.copy()
+    nan[0, 1] = np.nan
+    assert _bem_is_defective(nan)
+
+
 @pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a coincident-node defect does not reproduce on osx-arm64 (register D36)")
 def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
     """Pin the coincident-node defect in the periodic BEM assembly (P2.2a).
