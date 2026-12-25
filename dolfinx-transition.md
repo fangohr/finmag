@@ -68,6 +68,8 @@ Current workflows on `main`:
 
 - test-macos.yml (pull requests, pushes to main, on demand) — the same 32-gate aggregate on an Apple Silicon (osx-arm64) runner. Not a required check.
 
+- test-linux-arm.yml (push/PR) — the same 32-gate aggregate on a 64-bit Arm Linux (linux-aarch64) runner, the platform of a Linux container on an Apple Silicon Mac. Not a required check.
+
 - test-python.yml (weekly, and on demand) — a full sweep of the src/finmag suite, which has to come back with failed=0 and errors=0.
 
 - test-slow.yml (on demand) — the heavy examples, run with FINMAG_EXAMPLE_FULL=1.
