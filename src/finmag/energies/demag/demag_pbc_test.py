@@ -173,11 +173,13 @@ def compute_field(mesh, nx=1, ny=1, m0=(1, 0, 0), pbc=None):
 
 
 # On osx-arm64 the touching-tile periodic BEM comes out finite and master's
-# tolerances in test_field_1d/test_field_2d are met, i.e. the P2.2a
-# coincident-node defect does not reproduce there (cause not yet understood;
+# tolerances in test_field_1d/test_field_2d are met (cause not yet understood;
 # not FMA in the C kernel, not a one-ulp coordinate difference -- both
-# checked on linux-64). The two xfails are therefore strict everywhere except
-# macOS, and the defect pin is skipped on macOS. Register D36. [Claude Opus 5.5]
+# checked on linux-64). Whether the P2.2a coincident-node defect is absent on
+# macOS is open: its row sums were not checked there, and the touching-film
+# analytic test below still fails on macOS. The two xfails are strict
+# everywhere except macOS (and linux-aarch64, below), and the defect pin is
+# skipped on macOS. Register D36. [Claude Opus 5.5]
 #
 # On linux-aarch64 the two tests pass as well, but the defect IS present there,
 # in a different form: the touching film's BEM is finite with row sums off by
@@ -678,19 +680,21 @@ def test_bem_is_defective_flags_small_row_sum_errors():
     """`_bem_is_defective` must flag a row-sum error of 0.068 (row sum -0.932),
     the size measured in the test_field_1d/2d matrices on linux-aarch64, which
     the defect pin's fixtures do not exercise (their errors are ~1 or
-    non-finite). A row summing to -1 within round-off is healthy.
+    non-finite). A row summing to -1 within round-off is healthy. The 1e-12
+    and 1e-6 cases pin the cutoff to that range, around the intended 1e-9.
     [Claude Opus 5.5]"""
     healthy = np.array([[-0.75, -0.25], [-0.5, -0.5 + 1e-15]])
     assert not _bem_is_defective(healthy)
-    off = healthy.copy()
-    off[1, 1] += 0.068                      # row sum -0.932
-    assert _bem_is_defective(off)
+    for err, defective in ((1e-12, False), (1e-6, True), (0.068, True)):
+        off = healthy.copy()
+        off[1, 1] += err                    # 0.068: row sum -0.932
+        assert _bem_is_defective(off) == defective, err
     nan = healthy.copy()
     nan[0, 1] = np.nan
     assert _bem_is_defective(nan)
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a coincident-node defect does not reproduce on osx-arm64 (register D36)")
+@pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a: the touching-tile BEM is finite on osx-arm64; its row sums are unchecked there, so whether the defect is absent is open (register D36)")
 def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
     """Pin the coincident-node defect in the periodic BEM assembly (P2.2a).
 

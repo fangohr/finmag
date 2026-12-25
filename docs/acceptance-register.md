@@ -90,7 +90,7 @@ sibling filenames; that is history, not a live pointer.
 - D33 — ADOPTED — All unported master tests fail via guarded strict…
 - D34 — NOTED — Same maxh produces coarser meshes than legacy netgen…
 - D35 — DECIDED — FK demag sphere tests use a frozen linux-64 mesh; mesh-sum TOL2 2e-5 (gmsh differs on osx-arm64)
-- D36 — DECIDED — P2.2a touching-tile PBC defect does not reproduce on osx-arm64; markers made platform-conditional
+- D36 — DECIDED — P2.2a touching-tile PBC field tests pass on osx-arm64 (defect absence open); markers made platform-conditional
 - M1 — DROP — `nsim`/Nmag live reference generation
 - M2 — DROP — GCR demag solver
 - M3 — DEFER — Compiled `Equation`/`terms` backend
@@ -485,7 +485,7 @@ sibling filenames; that is history, not a live pointer.
 
 **Disposition:** owner decision 2026-12-22 (macOS port session): adopted as recommended
 
-### D36 The P2.2a touching-tile PBC defect does not reproduce on osx-arm64; its markers are platform-conditional
+### D36 The P2.2a touching-tile PBC field tests pass on osx-arm64 (whether the defect is absent there is open); its markers are platform-conditional
 
 **Issue:** On osx-arm64 the touching-tile periodic BEM (`MacroGeometry` default spacing) comes out finite and master's `energies/demag/demag_pbc_test.py::test_field_1d`/`test_field_2d` tolerances are met, so their strict xfails XPASS and `test_pbc_coincident_tile_spacing_produces_a_non_finite_bem` (the P2.2a defect pin) fails
 
