@@ -1,10 +1,8 @@
+"""Set up finmag's console and logfile output, on first use of ``finmag.sim``."""
 import logging
 import argparse
-import dolfin as df
-import ufl
-import ffc
 from finmag.util import configuration, ansistrm
-from finmag.util.helpers import start_logging_to_file
+from finmag.util.logging_helpers import start_logging_to_file
 
 _FINMAG_LOG_LEVELS = {
     "EXTREMEDEBUG": 5,
@@ -15,22 +13,6 @@ _FINMAG_LOG_LEVELS = {
     "CRITICAL": logging.CRITICAL
 }
 
-def _dolfin_log_level(name):
-    if hasattr(df, name):
-        return getattr(df, name)
-    # FEniCS 2019 moved these constants under df.LogLevel while the 2017 stack still exposes module-level names. [Codex GPT-5.4]
-    return getattr(df.LogLevel, name)
-
-_DOLFIN_LOG_LEVELS = {
-    "DEBUG": _dolfin_log_level("DEBUG"),
-    "INFO": _dolfin_log_level("INFO"),
-    "WARN": _dolfin_log_level("WARNING"),
-    "WARNING": _dolfin_log_level("WARNING"),
-    "ERROR": _dolfin_log_level("ERROR"),
-    "CRITICAL": _dolfin_log_level("CRITICAL"),
-    "PROGRESS": _dolfin_log_level("PROGRESS"),
-}
-
 # If no finmag configuration file exists, create a default one in ~/.finmagrc.
 configuration.create_default_finmagrc_file()
 
@@ -38,14 +20,13 @@ configuration.create_default_finmagrc_file()
 logfiles = configuration.get_config_option("logging", "logfiles", "").split()
 finmag_level = _FINMAG_LOG_LEVELS[
     configuration.get_config_option("logging", "console_logging_level", "DEBUG")]
-dolfin_level = _DOLFIN_LOG_LEVELS[
-    configuration.get_config_option("logging", "dolfin_logging_level", "WARNING")]
 color_scheme = configuration.get_config_option(
     "logging", "color_scheme", "light_bg")
 
 # Parse command line options.
 parser = argparse.ArgumentParser(
-    description='Parse the logging level and colour scheme.')
+    description='Parse the logging level and colour scheme.',
+    add_help=False, allow_abbrev=False)  # leave other options to the script
 parser.add_argument("--verbosity", default=None,
                     choices=(
                         "extremedebug", "debug", "info", "warning", "error", "critical"),
@@ -63,17 +44,9 @@ if args.colour:
     color_scheme = args.colour
 
 # Apply the settings.
-df.set_log_level(dolfin_level)  # use root logger
-# to control level separately from dolfin
 logger = logging.getLogger(name='finmag')
-logger.setLevel(logging.DEBUG)
-
-# We set messages from UFL and FFC to 'WARNING' level.
-# Maybe these should also be controlled by dolfin_level?
-ufl_logger = logging.getLogger(name='UFL')
-ffc_logger = logging.getLogger(name='FFC')
-ufl_logger.setLevel('WARNING')
-ffc_logger.setLevel('WARNING')
+if logger.level == logging.NOTSET:  # keep a level the user has already set
+    logger.setLevel(logging.DEBUG)
 
 ch = ansistrm.ColorizingStreamHandler()
 ch.setLevel(finmag_level)

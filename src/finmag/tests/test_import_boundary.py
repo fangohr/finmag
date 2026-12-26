@@ -54,29 +54,67 @@ assert callable(finmag.logger.extremedebug)
     )
 
 
-def test_sim_init_guard_only_skips_bootstrap_when_dolfin_absent(tmp_path):
-    """``finmag.sim``'s legacy ``.init`` bootstrap is skipped by checking
-    ``importlib.util.find_spec("dolfin") is None``, not a bare
-    ``except ImportError: pass``. A genuine breakage inside the bootstrap
-    chain while ``dolfin`` itself is present (i.e. its spec is found) must
-    propagate rather than being silently swallowed. [Claude Sonnet 5]"""
-    fake_root = tmp_path / "fake_dolfin_present"
-    fake_root.mkdir()
-    (fake_root / "dolfin.py").write_text(
-        "raise ImportError('unrelated breakage inside the dolfin package')\n"
-    )
-    env = os.environ.copy()
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
-    env["PYTHONPATH"] = str(fake_root) + os.pathsep + str(SRC_ROOT)
-    result = subprocess.run(
-        [sys.executable, "-c", "import finmag.sim"],
-        cwd=str(REPO_ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode != 0
-    assert "unrelated breakage inside the dolfin package" in result.stderr
+def _run_with_home(home, code):
+    """Run ``code`` as a user whose home directory is ``home``."""
+    env = dict(os.environ, HOME=str(home), PYTHONDONTWRITEBYTECODE="1",
+               PYTHONPATH=str(SRC_ROOT), WRITE_FINMAG_VERSION="0")
+    return subprocess.run([sys.executable, "-c", code], cwd=str(home), env=env,
+                          check=True, capture_output=True, text=True)
+
+
+needs_dolfinx = pytest.mark.skipif(
+    importlib.util.find_spec("dolfinx") is None,
+    reason="Creating a Simulation requires the DOLFINx environment.",
+)
+CREATE_SIMULATION = """
+from mpi4py import MPI
+import dolfinx.mesh as dm
+finmag.Simulation(dm.create_unit_cube(MPI.COMM_WORLD, 1, 1, 1), Ms=1, name="logged")
+"""
+
+
+def test_plain_import_does_not_touch_the_home_directory(tmp_path):
+    _run_with_home(tmp_path, "import finmag")
+    assert list(tmp_path.iterdir()) == []
+
+
+@needs_dolfinx
+def test_simulation_logs_to_console_and_global_logfile(tmp_path):
+    """As in master: by default messages go to stderr and to the logfile named
+    in ``~/.finmagrc``, which is created if there is none."""
+    result = _run_with_home(tmp_path, "import finmag" + CREATE_SIMULATION)
+    assert (tmp_path / ".finmagrc").exists()
+    for text in (result.stderr, (tmp_path / ".finmag" / "global.log").read_text()):
+        assert text.count("INFO: Creating Sim object name='logged'") == 1
+
+
+@needs_dolfinx
+def test_existing_finmagrc_is_honoured_and_kept(tmp_path):
+    settings = "[logging]\nconsole_logging_level = WARNING\nlogfiles = own.log\n"
+    (tmp_path / ".finmagrc").write_text(settings)
+    result = _run_with_home(
+        tmp_path, "import finmag" + CREATE_SIMULATION
+        + "finmag.logger.warning('a warning')\n")
+    assert "Creating Sim object" not in result.stderr
+    assert "WARNING: a warning" in result.stderr
+    assert "WARNING: a warning" in (tmp_path / "own.log").read_text()
+    assert (tmp_path / ".finmagrc").read_text() == settings
+    assert not (tmp_path / ".finmag").exists()
+
+
+@needs_dolfinx
+def test_logging_level_set_before_first_simulation_is_kept(tmp_path):
+    """Logging is set up on first use of ``finmag.sim``, after user code ran."""
+    result = _run_with_home(
+        tmp_path, "import finmag\nfinmag.set_logging_level('ERROR')" + CREATE_SIMULATION)
+    assert "Creating Sim object" not in result.stderr
+
+
+@needs_dolfinx
+def test_script_help_option_is_left_to_the_script(tmp_path):
+    result = _run_with_home(
+        tmp_path, "import sys\nsys.argv.append('--help')\nimport finmag.sim\nprint('ran')")
+    assert result.stdout.strip() == "ran"
 
 
 @pytest.mark.skipif(

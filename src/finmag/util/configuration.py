@@ -51,7 +51,7 @@ def create_default_finmagrc_file():
     import logging
     logger = logging.getLogger("finmag")
 
-    if not any([os.path.exists(f) for f in CONFIGURATION_FILES]):
+    if CONFIGURATION_FILES and not any([os.path.exists(f) for f in CONFIGURATION_FILES]):
         try:
             write_finmagrc_template_to_file(os.path.expanduser('~/.finmagrc'))
             logger.info(

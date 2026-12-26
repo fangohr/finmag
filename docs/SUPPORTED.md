@@ -69,6 +69,7 @@ bit-identity with original `master` where a register row records a deviation.
 | `finmag.sim_with(mesh, Ms, m_init, alpha=0.5, unit_length=1, integrator_backend="sundials", A=None, K1=None, K1_axis=None, H_ext=None, demag_solver="FK", demag_solver_type=None, nx=None, ny=None, spacing_x=None, spacing_y=None, demag_solver_params=None, D=None, name="unnamed", pbc=None, sim_class=Simulation)` | one-call construction of the common setup |
 | `finmag.example.bar()`, `barmini()`, `nanowire()` | ported; meshes built with `dolfinx.mesh.create_box` |
 | `finmag.set_logging_level(level)` | dolfin-free (`finmag.util.logging_helpers`) |
+| console and logfile output | as in `master`, set up on first use of `finmag.sim` from `~/.finmagrc` (created if missing): messages go to stderr and `~/.finmag/global.log`. `--verbosity` and `--colour` on the command line override it. There is no logfile per simulation (D37); use `finmag.util.logging_helpers.start_logging_to_file(name)` |
 
 **Default integrator backend is native Sundials/CVODE** (D8), matching legacy.
 `integrator_backend="scipy"` is a fully supported explicit opt-in.
