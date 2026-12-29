@@ -75,6 +75,7 @@ defect is pinned directly by
 [Claude Opus 4.8] [Claude Sonnet 5]
 """
 
+import platform
 import sys
 from math import pi
 
@@ -172,12 +173,30 @@ def compute_field(mesh, nx=1, ny=1, m0=(1, 0, 0), pbc=None):
 
 
 # On osx-arm64 the touching-tile periodic BEM comes out finite and master's
-# tolerances in test_field_1d/test_field_2d are met, i.e. the P2.2a
-# coincident-node defect does not reproduce there (cause not yet understood;
+# tolerances in test_field_1d/test_field_2d are met (cause not yet understood;
 # not FMA in the C kernel, not a one-ulp coordinate difference -- both
-# checked on linux-64). The two xfails are therefore strict everywhere except
-# macOS, and the defect pin is skipped on macOS. Register D36. [Claude Opus 5.5]
-_PBC_DEFECT_STRICT = sys.platform != "darwin"
+# checked on linux-64). Whether the P2.2a coincident-node defect is absent on
+# macOS is open: its row sums were not checked there, and the touching-film
+# analytic test below still fails on macOS. The two xfails are strict
+# everywhere except macOS (and linux-aarch64, below), and the defect pin is
+# skipped on macOS. Register D36. [Claude Opus 5.5]
+#
+# On linux-aarch64 the two tests pass as well, but the defect IS present there,
+# in a different form: the touching film's BEM is finite with row sums off by
+# 2.5, and the touching cube's has 4 non-finite entries (linux-64: the other way
+# round). So the xfails are non-strict there too, but the defect pin still runs.
+# Not caused by FMA, optimisation level or triangle vertex order (checked on
+# linux-aarch64). [Claude Opus 5.6]
+#
+# The defect IS sensitive to the boundary coordinates, on linux-aarch64 and
+# linux-64 alike: replacing the tabulated CG1 dof coordinates that
+# boundary_bem_arrays returns by the original mesh vertices (a change of at
+# most 7.1e-15) makes both touching-tile BEMs finite with row sums -1 to
+# ~3e-15. Why the platforms differ is still open. Register D36.
+# [Claude Opus 5.5]
+_PBC_DEFECT_AS_ON_LINUX_64 = (
+    sys.platform != "darwin" and platform.machine() != "aarch64")
+_PBC_DEFECT_STRICT = _PBC_DEFECT_AS_ON_LINUX_64
 
 
 @pytest.mark.xfail(strict=_PBC_DEFECT_STRICT, reason="master drives the touching MacroGeometry "
@@ -644,7 +663,38 @@ def test_pbc_in_plane_thin_film_demag_factor_tends_to_zero():
     assert Nx[2] < 1e-2, Nx
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a coincident-node defect does not reproduce on osx-arm64 (register D36)")
+def _bem_is_defective(bem):
+    """Non-finite entries, or a broken row-sum identity (sum_j B_ij == -1).
+
+    Which of the two the P2.2a defect produces for a given mesh depends on the
+    platform (register D36). [Claude Opus 5.6] The row-sum tolerance is the
+    same absolute 1e-9 as the other row-sum checks in this file; a healthy BEM
+    meets it with ~1e-15 to spare, and a looser cutoff (0.5) missed row-sum
+    errors of ~0.07. [Claude Opus 5.5]
+    """
+    return bool(not np.all(np.isfinite(bem))
+                or np.abs(bem.sum(axis=1) + 1.0).max() > 1e-9)
+
+
+def test_bem_is_defective_flags_small_row_sum_errors():
+    """`_bem_is_defective` must flag a row-sum error of 0.068 (row sum -0.932),
+    the size measured in the test_field_1d/2d matrices on linux-aarch64, which
+    the defect pin's fixtures do not exercise (their errors are ~1 or
+    non-finite). A row summing to -1 within round-off is healthy. The 1e-12
+    and 1e-6 cases pin the cutoff to that range, around the intended 1e-9.
+    [Claude Opus 5.5]"""
+    healthy = np.array([[-0.75, -0.25], [-0.5, -0.5 + 1e-15]])
+    assert not _bem_is_defective(healthy)
+    for err, defective in ((1e-12, False), (1e-6, True), (0.068, True)):
+        off = healthy.copy()
+        off[1, 1] += err                    # 0.068: row sum -0.932
+        assert _bem_is_defective(off) == defective, err
+    nan = healthy.copy()
+    nan[0, 1] = np.nan
+    assert _bem_is_defective(nan)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="P2.2a: the touching-tile BEM is finite on osx-arm64; its row sums are unchecked there, so whether the defect is absent is open (register D36)")
 def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
     """Pin the coincident-node defect in the periodic BEM assembly (P2.2a).
 
@@ -669,14 +719,18 @@ def test_pbc_coincident_tile_spacing_produces_a_non_finite_bem():
     Ts = mg.compute_Ts(mesh)
     assert np.isclose(mg.dx, _THIN_FILM_EXTENT)
     bem = BMatrixPBC(mesh, Ts=Ts).bm
-    assert not np.all(np.isfinite(bem))
+    assert _bem_is_defective(bem)
+    if _PBC_DEFECT_AS_ON_LINUX_64:
+        assert not np.all(np.isfinite(bem))
 
     # ... and on a mesh where it stays finite, the row-sum identity breaks.
     cube = _centred_box(4, 10.0)
     mg_c = MacroGeometry(nx=3, ny=1)        # touching: dx = 20 = cube extent
     bem_c = BMatrixPBC(cube, Ts=mg_c.compute_Ts(cube)).bm
-    assert np.all(np.isfinite(bem_c))
-    assert np.abs(bem_c.sum(axis=1) + 1.0).max() > 0.5
+    assert _bem_is_defective(bem_c)
+    if _PBC_DEFECT_AS_ON_LINUX_64:
+        assert np.all(np.isfinite(bem_c))
+        assert np.abs(bem_c.sum(axis=1) + 1.0).max() > 0.5
 
 
 @pytest.mark.xfail(strict=True, reason="coincident-node defect in the periodic "

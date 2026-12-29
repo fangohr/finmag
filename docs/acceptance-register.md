@@ -90,7 +90,7 @@ sibling filenames; that is history, not a live pointer.
 - D33 — ADOPTED — All unported master tests fail via guarded strict…
 - D34 — NOTED — Same maxh produces coarser meshes than legacy netgen…
 - D35 — DECIDED — FK demag sphere tests use a frozen linux-64 mesh; mesh-sum TOL2 2e-5 (gmsh differs on osx-arm64)
-- D36 — DECIDED — P2.2a touching-tile PBC defect does not reproduce on osx-arm64; markers made platform-conditional
+- D36 — DECIDED — P2.2a touching-tile PBC field tests pass on osx-arm64 (defect absence open); markers made platform-conditional
 - M1 — DROP — `nsim`/Nmag live reference generation
 - M2 — DROP — GCR demag solver
 - M3 — DEFER — Compiled `Equation`/`terms` backend
@@ -485,11 +485,17 @@ sibling filenames; that is history, not a live pointer.
 
 **Disposition:** owner decision 2026-12-22 (macOS port session): adopted as recommended
 
-### D36 The P2.2a touching-tile PBC defect does not reproduce on osx-arm64; its markers are platform-conditional
+### D36 The P2.2a touching-tile PBC field tests pass on osx-arm64 (whether the defect is absent there is open); its markers are platform-conditional
 
 **Issue:** On osx-arm64 the touching-tile periodic BEM (`MacroGeometry` default spacing) comes out finite and master's `energies/demag/demag_pbc_test.py::test_field_1d`/`test_field_2d` tolerances are met, so their strict xfails XPASS and `test_pbc_coincident_tile_spacing_produces_a_non_finite_bem` (the P2.2a defect pin) fails
 
 **Detail:** The two xfails are now `strict=(sys.platform != "darwin")` and the defect pin is skipped on macOS; linux-64 behaviour and strictness are unchanged. Cause not understood: a linux-64 build of the treecode C kernel with `-mfma` behaves like the plain build (6 non-finite entries), and nudging the touching-face coordinates by one ulp on linux-64 does not remove them either. `test_pbc_out_of_plane_thin_film_analytic_limit_touching_tiles` still xfails on macOS and keeps its strict marker
+
+**linux-aarch64 (2026-12-23):** `test_field_1d`/`test_field_2d` XPASS there too, so their xfails are non-strict on that platform as well. The defect itself is present, in a different form than on linux-64: the touching thin film's BEM is finite with row sums off by 2.5, and the touching cube's has 4 non-finite entries (linux-64: film non-finite, cube row sums reach -2). With a 1e-6 relative gap both are finite with correct row sums. The defect pin therefore runs on linux-aarch64 and asserts "non-finite or broken row sums"; its exact linux-64 assertions are unchanged. Ruled out on linux-aarch64: FMA (`-ffp-contract=off`), optimisation level, triangle vertex order. This suggests the macOS result may also be the defect in its finite form rather than its absence; not checked on macOS
+
+**Coordinate sensitivity (2026-12-25, PR #62 review):** the earlier note also listed mesh coordinates as ruled out; that was too broad. Replacing the tabulated CG1 dof coordinates that `boundary_bem_arrays` returns by the corresponding original mesh vertices (boundary ordering, connectivity, solid angles and tile translations unchanged; largest change 7.1e-15 in mesh units) removes the defect. Reviewer's probe on linux-aarch64: thin-film max row-sum error 2.5 -> 3.2e-15, cube non-finite entries 4 -> 0, thin-film Nz 0.6380 -> 0.9840 and Nx 0.8595 -> 0.0079, and the touching-film analytic test passes. The same substitution on linux-64 (2026-12-25, this port session): thin film 6 non-finite entries -> 0 (row-sum error 3.2e-15), cube row-sum error 1 -> 2.2e-15. So the defect is coordinate-sensitive on both Linux platforms. Why the platforms differ is still open (untested hypothesis: exactly coincident nodes take the kernel's coincident branch, nodes ~1e-15 apart do not, and tabulation round-off differs by platform). Any change to the BEM inputs or kernel is a separate slice, to be evaluated on all three platforms
+
+**Defect-pin tolerance (2026-12-25):** the pin's platform-neutral check (`_bem_is_defective`) now flags row-sum errors above an absolute 1e-9, as the file's other row-sum checks do; its former 0.5 cutoff missed the ~0.068 row-sum errors the reviewer measured in the `test_field_1d`/`test_field_2d` matrices on linux-aarch64 (`--runxfail`). `test_bem_is_defective_flags_small_row_sum_errors` keeps it that way: the pin's own fixtures still pass with the 0.5 cutoff
 
 **Recommendation:** Platform-conditional markers now; finding the root cause (which may give a real P2.2a fix on Linux) is a separate later slice
 

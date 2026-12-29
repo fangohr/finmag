@@ -140,7 +140,7 @@ void bulid_indices_II(fastsum_plan *plan) {
 }
 
 
-inline double direct_compute_potential_leaf(fastsum_plan *plan, struct octree_node *tree, int index){
+static inline double direct_compute_potential_leaf(fastsum_plan *plan, struct octree_node *tree, int index){
 
 	int i,k;
 	double res=0;

@@ -247,9 +247,20 @@ endif
 #       setting in the finmag-dist repository, so this comment is just
 #       to document these flags.
 EIGEN_INCLUDE_DIR ?= $(shell if [ -d "$(PYTHON_PREFIX)/include/eigen3" ]; then echo "$(PYTHON_PREFIX)/include/eigen3"; else echo "/usr/include/eigen3"; fi)
+UNAME_M := $(shell uname -m)
 ifeq ($(UNAME_S),Darwin)
 # -mfpmath=sse is x86-only, and clang rejects it on arm64.
 CFLAGS_OPT ?= -O3 -funroll-loops
+else ifeq ($(UNAME_M),aarch64)
+# Linux on 64-bit Arm (linux-aarch64): -mfpmath=sse is x86-only and GCC
+# rejects it there; GCC accepts -march=native on aarch64.
+CFLAGS_OPT ?= -O3 -funroll-loops -march=native
+# linux-aarch64 resolves to conda-forge's cxx-compiler 2.x, which ships no
+# activation script (linux-64's lock still has 1.x, whose activation supplies
+# -O2 through CPPFLAGS). So nothing supplies -O2 to the treecode_bem setup.py
+# build (see the Darwin branch above); without this the treecode kernels are
+# compiled at -O0.
+TREECODE_CFLAGS = -O2
 else
 CFLAGS_OPT ?= -O3 -funroll-loops -mfpmath=sse -march=native
 endif
