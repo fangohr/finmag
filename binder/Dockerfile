@@ -37,3 +37,8 @@ RUN chown -R ${NB_UID} /finmag
 USER ${NB_USER}
 
 WORKDIR /finmag
+
+# The modules are built above. Without this, the first "import finmag" rebuilds
+# them with one compiler per CPU, which can exhaust the memory of a session.
+ENV DISABLE_PYTHON_MAKE 1
+
