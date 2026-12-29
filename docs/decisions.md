@@ -45,7 +45,8 @@ FEniCS-2019 stage stays reachable at the `python3` tag, and the legacy oracle
 (`dev/bin/run-legacy-oracle`) is unaffected because it runs at its frozen
 commit with that commit's own `pixi.toml`. A
 container remains available for the historical Python-2 code (`doc/`,
-`install/`, `binder/`), but is no longer required to run current finmag.
+`install/`), but is no longer required to run current finmag. (`binder/` is a
+container too, but a current one: it installs `main` from `pixi.lock`.)
 
 ---
 
