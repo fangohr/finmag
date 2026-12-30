@@ -1,0 +1,8 @@
+# Local build products must not reach a Docker image: they may come from
+# another platform (e.g. macOS) and would replace the ones built in the image.
+.pixi
+**/*.so
+**/*.o
+native/obj
+native/.add_version
+**/__pycache__

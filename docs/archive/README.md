@@ -35,4 +35,5 @@ files may correct earlier ones inline without this banner being updated.
 
 ## Pre-pixi era (kept in place, not moved here)
 
-- `../../install/`, `../../binder/` — document the pre-pixi/container era.
+- `../../install/` — documents the pre-pixi/container era. (`../../binder/` is
+  current: it builds the Binder image for `main`.)
