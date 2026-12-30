@@ -14,7 +14,7 @@ Marc-Antonio Bisotti<sup>1</sup>, Marijan Beg<sup>1,2</sup>, Weiwei Wang<sup>1</
 |       | [![test-macos](https://github.com/fangohr/finmag/workflows/test-macos/badge.svg)](https://github.com/fangohr/finmag/actions) |
 |       | [![test-linux-arm](https://github.com/fangohr/finmag/workflows/test-linux-arm/badge.svg)](https://github.com/fangohr/finmag/actions) |
 |       | [![docker-image](https://github.com/fangohr/finmag/workflows/docker-image/badge.svg)](https://github.com/fangohr/finmag/actions) |
-| Binder (python3, `main`) | [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/fangohr/finmag/HEAD?labpath=binder%2Findex.ipynb) |
+| Binder (python3, `main`) | [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/fangohr/finmag/HEAD?urlpath=lab%2Ftree%2Fbinder%2Findex.ipynb%3Ffile-browser-path%3D%2Fdoc%2Fipython_notebooks_src) |
 | Binder (python2, legacy) | [![Binder python2](https://img.shields.io/badge/launch-binder%20python2-lightgrey.svg)](https://mybinder.org/v2/gh/fangohr/finmag/binder-python2?filepath=binder%2Findex.ipynb) |
 | License | [![License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause) |
 | DockerHub | [![DockerHub](https://img.shields.io/badge/DockerHub-finmag-blue.svg)](https://hub.docker.com/u/finmag/) |
@@ -152,7 +152,7 @@ More detailed comments on the installation of finmag on a host machine are in [`
 
 You can try Finmag in the cloud on [Binder](https://mybinder.org). You only need a web browser: nothing is installed or saved on your machine. There are two versions:
 
-- [python3 version](https://mybinder.org/v2/gh/fangohr/finmag/HEAD?labpath=binder%2Findex.ipynb): the current `main` branch (DOLFINx), with a short example notebook. The first start after a change on `main` takes several minutes, because Binder has to build a new image.
+- [python3 version](https://mybinder.org/v2/gh/fangohr/finmag/HEAD?urlpath=lab%2Ftree%2Fbinder%2Findex.ipynb%3Ffile-browser-path%3D%2Fdoc%2Fipython_notebooks_src): the current `main` branch (DOLFINx), with a short example notebook. It opens JupyterLab with the notebook collection in `doc/ipython_notebooks_src` in the file browser; the start page lists those that have been tested with this version. The first start after a change on `main` takes several minutes, because Binder has to build a new image.
 - [python2 version (legacy)](https://mybinder.org/v2/gh/fangohr/finmag/binder-python2?filepath=binder%2Findex.ipynb): the original code. It runs from the branch `binder-python2`, which is the tag [`python2`](https://github.com/fangohr/finmag/releases/tag/python2) plus a fix to its Binder Dockerfile. The tutorial notebooks in `doc/ipython_notebooks_src` were written for this version.
 
 ## Documentation
