@@ -107,6 +107,44 @@ def _assert_demag_repeated_solves_are_stateless(comm):
     )
 
 
+def _assert_constants_changed_on_one_rank_are_used(m, Ms):
+    """A constant changed on only one rank must be picked up by every rank."""
+    comm = m.mesh().comm
+    space = fem.functionspace(m.mesh(), ("Lagrange", 1))
+    index_map = space.dofmap.index_map
+    ghosted = set().union(*comm.allgather(set(index_map.ghosts.tolist())))
+    owned = index_map.local_to_global(
+        np.arange(index_map.size_local, dtype=np.int32))
+    # A node of rank 0 that rank 1 holds no copy of.
+    private = [i for i, node in enumerate(owned) if int(node) not in ghosted]
+    assert comm.bcast(len(private), root=0) > 0
+
+    def ready():
+        energies = (
+            UniaxialAnisotropy(4.0, (0.0, 0.0, 1.0)),
+            CubicAnisotropy((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 4.0),
+        )
+        for energy in energies:
+            energy.setup(m, Ms)
+        return energies
+
+    def change(uniaxial, cubic):
+        if comm.rank == 0:
+            uniaxial.K2.f.x.array[private[0]] = 1.5
+            cubic.K1.f.x.array[private[0]] = 9.0
+
+    changed, reference = ready(), ready()
+    before = [energy.compute_field() for energy in changed]
+    change(*changed)
+    change(*reference)  # changed before the first evaluation
+    after = [energy.compute_field() for energy in changed]
+
+    assert not changed[0]._K2_left_out, "the K2 term was not put back"
+    for old, new, energy in zip(before, after, reference):
+        assert any(comm.allgather(not np.allclose(new, old)))
+        np.testing.assert_allclose(new, energy.compute_field(), rtol=1e-12)
+
+
 def run_probe():
     comm = MPI.COMM_WORLD
     if comm.size != 2:
@@ -259,6 +297,7 @@ def run_probe():
         raise AssertionError("a rank-local zero Ms value was not rejected")
 
     _assert_demag_repeated_solves_are_stateless(comm)
+    _assert_constants_changed_on_one_rank_are_used(m, Ms)
 
     owned_blocks = vector_space.dofmap.index_map.size_local
     ghost_blocks = vector_space.dofmap.index_map.num_ghosts
