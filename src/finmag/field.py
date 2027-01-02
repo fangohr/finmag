@@ -1081,11 +1081,12 @@ def _owned_vertex_to_dof(functionspace):
 
     permutation = _compute_owned_vertex_to_dof(functionspace)
     permutation.flags.writeable = False
-    _PERMUTATION_CACHE[key] = permutation
     # Evict on collection of the space. The callback cannot outlive its space,
     # so it can never drop an entry belonging to a later space that happens to
     # reuse the address; a missed eviction would only cost a recomputation.
+    # Register before storing, so there is never an entry without an eviction.
     weakref.finalize(functionspace, _PERMUTATION_CACHE.pop, key, None)
+    _PERMUTATION_CACHE[key] = permutation
     return permutation
 
 
