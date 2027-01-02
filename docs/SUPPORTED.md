@@ -297,21 +297,23 @@ tolerances elsewhere.
 
 ### 3.5 Performance — read this before planning a run (**P1**)
 
-The port is **substantially slower than legacy-era expectations**. `std_prob_3`
-in FULL mode measures ~3161 s per relax simulation and ~8.8 h for its full
-bisection, against the script's own header comment claiming "~30 min" — a
-**~17.6× gap**.
+The port is **slower than legacy** on larger problems. Per right-hand-side
+evaluation with FK demag at 20787 dofs, it took 30.5 ms against 17.3 ms for
+legacy (**1.76x**), down from 7.8x before the first performance fixes. The
+factor is larger on smaller meshes and without demag; see
+[`performance.md`](performance.md).
 
-Root cause identified 2026-07-28: the port re-does `fem.form(...)` +
-`assemble_vector(...)` on **every field evaluation**
-(`src/finmag/energies/energy_base.py:183`), where legacy's default
-`box-matrix-petsc` assembled the field operator **once** and then applied it
-(`b5015c5a:src/finmag/energies/energy_base.py:214-222`); the numpy RHS versus
-the compiled `Equation` backend (**M3**) compounds it.
+The older **~17.6× gap** for `std_prob_3` in FULL mode (~3161 s per relax
+simulation, ~8.8 h for its full bisection) compared the port with the script's
+own header comment of "~30 min", which was never validated. `std_prob_3` has
+not been re-measured end to end since the fixes, so budget for long runs.
 
-The fix is planned, not done:
+Fixed so far: the coordinate permutation is cached, the zero K2 term is left
+out of uniaxial anisotropy, and FK demag no longer assembles a zero right-hand
+side. Not yet done: the port still assembles each field on every evaluation,
+where legacy's default `box-matrix-petsc` assembled the operator once.
 [`plans/2026-07-28-post-sr1-performance.md`](plans/2026-07-28-post-sr1-performance.md)
-rebuilds the precompute as an *internal* optimisation of `box-assemble`
+covers rebuilding that as an *internal* optimisation of `box-assemble`
 semantics — it does **not** resurrect the removed legacy method names (D32
 stands).
 

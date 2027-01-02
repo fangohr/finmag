@@ -39,8 +39,9 @@ continues on `main` toward full parity with original `master`
 `dev/benchmarks/` is untracked and holds a **stopped PERF-T1 partial** from
 before an owner stop-order issued 2026-07-28. Do not resume the performance
 work it represents and do not commit the directory. The performance plan
-(`docs/plans/2026-07-28-post-sr1-performance.md`, register `P1`) is planned,
-not started; it begins only on an explicit owner instruction.
+(`docs/plans/2026-07-28-post-sr1-performance.md`, register `P1`) is only partly
+addressed (see `docs/performance.md`); further work on it begins only on an
+explicit owner instruction.
 
 ## Safe execution protocol
 
