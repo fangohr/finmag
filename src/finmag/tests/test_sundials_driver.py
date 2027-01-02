@@ -113,7 +113,7 @@ from mpi4py import MPI
 import finmag.util.consts as consts
 from finmag.energies import Exchange, UniaxialAnisotropy, Zeeman
 from finmag.physics.llg import LLG
-from finmag.sim.sim import Simulation
+from finmag.sim.sim import Simulation, sim_with
 from finmag.drivers.scipy_integrator import ScipyIntegrator
 from finmag.drivers.llg_integrator import llg_integrator, SundialsIntegrator
 
@@ -456,6 +456,87 @@ def test_sundials_jtimes_matches_finite_difference():
 
     scale = max(np.max(np.abs(fd)), 1.0)
     assert np.max(np.abs(J_mp - fd)) / scale < 1e-5
+
+
+def _counted(interaction):
+    """List that grows by one for every field ``interaction`` computes."""
+    calls, compute = [], interaction.compute_field
+
+    def counted():
+        calls.append(1)
+        return compute()
+
+    interaction.compute_field = counted
+    return calls
+
+
+def _wavy_simulation(**kwargs):
+    box = mesh.create_box(MPI.COMM_WORLD, [np.zeros(3), np.array([20.0, 10, 5])],
+                          [6, 3, 2])
+    return sim_with(box, 8e5, lambda p: (np.cos(p[0] / 9), np.sin(p[0] / 9), 0.3),
+                    alpha=0.1, unit_length=1e-9, A=1.3e-11, H_ext=(1e5, 0, 5e4),
+                    demag_solver="FK", demag_solver_type="LU", **kwargs)
+
+
+@requires_sundials
+def test_time_integration_computes_the_demag_once_per_right_hand_side():
+    """The solver's inner iterations need the field at a state it already has."""
+    sim = _wavy_simulation()
+    demag = _counted(sim.get_interaction("Demag"))
+    exchange = _counted(sim.get_interaction("Exchange"))
+    sim.run_until(5e-12)
+    evaluations = sim.integrator.stats()["nfevals"]
+    assert len(exchange) > 2 * evaluations  # there are inner iterations
+    assert len(demag) <= evaluations + 5
+
+
+@pytest.mark.parametrize("change", ["nothing", "state", "time", "field", "fy"])
+@requires_sundials
+def test_jacobian_product_is_never_from_an_outdated_field(change):
+    """It is that of a new simulation, whatever happened since the last field."""
+    def product(sim, m, t, fy):
+        result = np.zeros_like(m)
+        sim.llg.sundials_jtimes(np.cos(np.arange(m.size)), result, t, m, fy, None)
+        return result
+
+    sim, fresh = _wavy_simulation(), _wavy_simulation()
+    m, t = sim.m.copy(), 0.0
+    fy = np.zeros_like(m)
+    sim.llg.sundials_rhs(t, m, fy)
+    demag = _counted(sim.get_interaction("Demag"))
+    if change == "state":
+        m = np.roll(m.reshape((3, -1)), 1, axis=0).reshape(-1)
+    elif change == "time":
+        t = 1e-12
+    elif change == "field":
+        for s in (sim, fresh):
+            s.set_H_ext((0, 3e5, 0))
+        fresh.llg.sundials_rhs(t, m, fy)
+    elif change == "fy":
+        fy = np.zeros_like(m)
+    result = product(sim, m, t, fy)
+    assert len(demag) == (0 if change == "nothing" else 1)
+    assert np.allclose(result, product(fresh, m, t, np.zeros_like(m)),
+                       rtol=0, atol=1e-9 * abs(result).max())
+
+
+@requires_sundials
+def test_changes_between_runs_take_effect():
+    """As in a simulation that has them from the start of the second run."""
+    sim = _wavy_simulation()
+    sim.run_until(2e-12)
+    other = _wavy_simulation()
+    other.set_m(sim.m)
+    for s, end in ((sim, 4e-12), (other, 2e-12)):
+        s.set_H_ext((0, 3e5, 0))
+        s.get_interaction("Exchange").A.set(0.7e-11)
+        s.alpha = 0.4
+        s.reinit_integrator()
+        s.run_until(end)
+    assert np.allclose(sim.m, other.m, rtol=0, atol=1e-5)
+    unchanged = _wavy_simulation()
+    unchanged.run_until(4e-12)
+    assert abs(sim.m - unchanged.m).max() > 1e-2
 
 
 @requires_sundials

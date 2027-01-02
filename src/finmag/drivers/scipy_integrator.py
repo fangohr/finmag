@@ -68,7 +68,7 @@ class ScipyIntegrator(object):
 
         self.ode = self._new_ode()
         self.ode.set_initial_value(
-            self.m_field.get_ordered_numpy_array_xxx(), self.cur_t)
+            self.m_field.get_distinct_numpy_array_xxx(), self.cur_t)
 
     def _new_ode(self):
         """Build a fresh ``scipy.integrate.ode`` object with our settings."""
@@ -128,4 +128,4 @@ class ScipyIntegrator(object):
                 self.__class__.__name__, self.cur_t))
         self.ode = self._new_ode()
         self.ode.set_initial_value(
-            self.m_field.get_ordered_numpy_array_xxx(), self.cur_t)
+            self.m_field.get_distinct_numpy_array_xxx(), self.cur_t)

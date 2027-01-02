@@ -145,6 +145,6 @@ def llg_integrator(llg, m0, backend="sundials", **kwargs):
                 "The 'sundials' integrator backend is not available in this "
                 "environment: {}".format(SUNDIALS_INTEGRATOR_IMPORT_ERROR)
             )
-        return integrator_cls(llg, m0.get_ordered_numpy_array_xxx(), **kwargs)
+        return integrator_cls(llg, m0.get_distinct_numpy_array_xxx(), **kwargs)
     else:
         raise ValueError("backend must be either scipy or sundials")

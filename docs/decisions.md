@@ -347,15 +347,12 @@ validation problem (some MPI ownership probes exist for specific pieces of
 machinery; general parallel time stepping does not).
 
 **Function-space periodic boundary conditions**
-(`Simulation(pbc='1d'/'2d')`) were specifically investigated rather than
-postponed by default: the supported DOLFINx environment lacks the pieces
-the original relied on (`dolfinx_mpc` is absent; DOLFINx 0.10 has no
-`constrained_domain` on `functionspace`), and a direct probe confirmed
-periodicity cannot be recovered by copying values across the mesh boundary
-afterwards — it must be built into the assembled exchange/DMI operator as
-a genuine multipoint constraint. The separate demag-side periodicity
-(`MacroGeometry` image lattice) already works and is unaffected; a request
-for function-space PBC fails immediately, naming the feature.
+(`Simulation(pbc='1d'/'2d')`) were first deferred, because DOLFINx has no
+`constrained_domain` and copying finished field values across the boundary
+gives wrong results. They now work without a new dependency: nodes on opposite
+faces are paired, and what is assembled at paired nodes is summed, which gives
+the equations of a space with a single node there. The demag treats the
+periodic faces as interior in both of its Poisson problems.
 
 **Nonlocal `LLG_STT`** (the spin-accumulation spin-transfer-torque model)
 is a distinct numerical model from the *local* STT modes (Slonczewski and
@@ -365,7 +362,7 @@ first-release workflow set; a request for it fails by name.
 See rows C16-C19 of the [capability-status matrix](capability-status.md)
 for each family's status. Register: [`M16`](acceptance-register.md)
 (thermal driver), [`D19`](acceptance-register.md) (function-space
-PBC), [`M5`](acceptance-register.md) (nonlocal LLG_STT). Full
+PBC, now available), [`M5`](acceptance-register.md) (nonlocal LLG_STT). Full
 list: [docs/SUPPORTED.md §5](SUPPORTED.md).
 
 ---

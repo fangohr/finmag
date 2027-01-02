@@ -48,7 +48,7 @@ def _modules():
     return modules
 
 
-@pytest.mark.parametrize("module", ["bem_arrays.so", "sundials.so", "treecode_bem.so"])
+@pytest.mark.parametrize("module", ["bem_arrays.so", "sundials.so", "treecode_bem.so", "fmm.so"])
 def test_module_rebuilds_for_a_new_environment_prefix(module, tmp_path):
     if module not in _modules():
         pytest.skip(f"{module} is not built in this environment")
