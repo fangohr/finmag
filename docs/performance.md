@@ -271,8 +271,9 @@ Caveats, in the order they matter:
   otherwise have silently compiled against a system Python.
 - Legacy's totals include its compiled `calc_llg_dmdt`; the port's include the
   numpy right-hand side (register **M3**).
-- Both legacy rows pay the K2 quartic assembly too, but only once at setup, so
-  it never appears in these per-call numbers.
+- Neither legacy row includes the K2 quartic term: legacy adds it only if
+  K2 is non-zero (`anisotropy.py` at `ba928093`), and this comparison uses
+  K2 = 0.
 - The pre-fix port column is commit `237f2630` in a throwaway worktree with the
   current prebuilt native modules copied in, so only Python-level changes
   differ from the `now` column.
