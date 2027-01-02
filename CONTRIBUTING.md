@@ -16,7 +16,7 @@ assumes a working pixi environment (there is only one: DOLFINx).
 Full detail, including the inventory lane and the current pass/fail tally, is
 in `docs/testing.md` (arrives with the restructure). The short version:
 
-- **Fast gate** — `dev/bin/verify-dolfinx-m5` (32 focused port gates, ~13
+- **Fast gate** — `dev/bin/verify-dolfinx-m5` (33 focused port gates, ~13
   min). Run this before every push/PR; it is `test-fast.yml`, the everyday
   green gate.
 - **Full sweep** — `dev/bin/inventory-dolfinx-suite` (the whole `src/finmag`

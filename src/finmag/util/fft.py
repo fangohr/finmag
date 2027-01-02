@@ -1,15 +1,25 @@
 from __future__ import division
 from scipy.interpolate import InterpolatedUnivariateSpline
-from finmag.util.helpers import probe
 from finmag.util.fileio import Tablereader
 from glob import glob
 from time import time
 import numpy as np
-import dolfin as df
+from dolfinx import fem
+from finmag.field import Field
 import logging
 from numpy import sin, cos, pi
 
 logger = logging.getLogger("finmag")
+
+
+def _load_components(filename):
+    """
+    Return the components of a vector field saved in a .npy file as an array of
+    shape (3, N). Simulations save an array of shape (N, 3). A flat array is
+    taken to hold all x-components first, then all y- and z-components.
+    """
+    a = np.load(filename)
+    return a.T if a.ndim == 2 else a.reshape(3, -1)
 
 
 def _aux_fft_m(filename, t_step=None, t_ini=None, t_end=None, subtract_values='first', vertex_indices=None):
@@ -44,15 +54,14 @@ def _aux_fft_m(filename, t_step=None, t_ini=None, t_end=None, subtract_values='f
         if vertex_indices is not None:
             num_vertices = len(vertex_indices)
         else:
-            num_vertices = len(np.load(npy_files[0])) // 3
+            num_vertices = _load_components(npy_files[0]).shape[1]
             vertex_indices = np.arange(num_vertices)
         mx = np.zeros((N, num_vertices))
         my = np.zeros((N, num_vertices))
         mz = np.zeros((N, num_vertices))
 
         for (i, npyfile) in enumerate(npy_files):
-            a = np.load(npyfile)
-            aa = a.reshape(3, -1)
+            aa = _load_components(npyfile)
             mx[i, :] = aa[0, vertex_indices]
             my[i, :] = aa[1, vertex_indices]
             mz[i, :] = aa[2, vertex_indices]
@@ -479,7 +488,7 @@ def fft_at_probing_points(dolfin_funcs, pts):
     over time as probed at the point (X[...], Y[...], Z[...]).
 
     """
-    vals_probed = np.ma.masked_array([probe(f, pts) for f in dolfin_funcs])
+    vals_probed = np.ma.masked_array([Field(f.function_space, f).probe(pts) for f in dolfin_funcs])
     # vals_fft = np.ma.masked_array(np.fft.fft(vals_probed, axis=0),
     #                              mask=np.ma.getmask(vals_probed))
     # freqs = np.fft.fftfreq(
@@ -604,10 +613,9 @@ def export_normal_mode_animation_from_ringdown(npy_files, outfilename, mesh, t_s
 
         Name of the .pvd file to which the animation is exported.
 
-    mesh :  dolfin.Mesh or string
+    mesh :  dolfinx.mesh.Mesh
 
-        The mesh (or name of the .xml.gz file containing the mesh) on
-        which the magnetisation was sampled.
+        The mesh on which the magnetisation was sampled.
 
     t_step :  float
 
@@ -647,17 +655,14 @@ def export_normal_mode_animation_from_ringdown(npy_files, outfilename, mesh, t_s
                      "files found matching '{}'".format(npy_files))
         return
 
-    if isinstance(mesh, str):
-        mesh = df.Mesh(mesh)
-
     N = len(files)  # number of timesteps
-    num_nodes = mesh.num_vertices()
+    num_nodes = len(mesh.geometry.x)
 
     # Read in the magnetisation dynamics from each .npy file and store
     # it as successive time steps in the array 'signal'.
     signal = np.empty([N, 3 * num_nodes])
     for (i, filename) in enumerate(files):
-        signal[i, :] = np.load(filename)
+        signal[i, :] = _load_components(filename).T.ravel()
     logger.debug("Array with magnetisation dynamics occupies "
                  "{} MB of memory".format(signal.nbytes / 1024 ** 2))
 
@@ -699,9 +704,7 @@ def export_normal_mode_animation_from_ringdown(npy_files, outfilename, mesh, t_s
     maxval = max(np.max(signal_filtered, axis=0))
     logger.debug("Maximum value of the signal: {}".format(maxval))
 
-    V = df.VectorFunctionSpace(mesh, 'CG', 1, dim=3)
-    func = df.Function(V)
-    func.rename('m', 'magnetisation')
+    field = Field(fem.functionspace(mesh, ('Lagrange', 1, (3,))), name='m')
     if dm_only == True:
         signal_normal_mode = 1 / maxval * signal_filtered
     else:
@@ -713,22 +716,11 @@ def export_normal_mode_animation_from_ringdown(npy_files, outfilename, mesh, t_s
     logger.debug(
         "Saving normal mode animation to file '{}'.".format(outfilename))
     t0 = time()
-    f = df.File(outfilename, 'compressed')
-    # XXX TODO: We need the strange temporary array 'aaa' here because
-    #           if we write the values directly into func.vector()
-    #           then they end up being different (as illustrated in
-    #           the code that is commented out)!!!
-    aaa = np.empty(3 * num_nodes)
-    # for i in xrange(len(ts)):
-    # for i in xrange(20):
-    for i in range(num_frames):
-        # if i % 20 == 0:
-        #    print "i={} ".format(i),
-        #    import sys
-        #    sys.stdout.flush()
-        aaa[:] = signal_normal_mode[i][:]
-        func.vector()[:] = aaa
-        f << func
+    # The .npy files are in the order of the degrees of freedom.
+    for (t, m) in zip(timesteps[:, 0], signal_normal_mode):
+        field.from_array(m)
+        field.save_pvd(outfilename, t)
+    field.close_pvd()
     t1 = time()
     logger.debug("Saving the data took {} seconds".format(t1 - t0))
 

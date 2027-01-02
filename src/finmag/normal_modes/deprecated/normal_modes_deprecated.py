@@ -1,33 +1,25 @@
 from __future__ import division
-import dolfin as df
 import numpy as np
 import logging
 import os
 import scipy.sparse.linalg
+from dolfinx import fem
 from time import perf_counter, time
-from finmag.util import helpers
-from finmag.util.meshes import embed3d
+from finmag.util.format_helpers import format_time
 from math import pi
 from finmag.field import Field
+from finmag.util.plot_helpers import create_missing_directory_components
 logger = logging.getLogger('finmag')
 
 _timer_start = None
 
 
 def _tic():
-    # The deprecated normal-modes code still uses the old DOLFIN timing hooks.
-    # Mirror them here so the module can run on the FEniCS 2019 pixi stack
-    # without rewriting all instrumentation call sites. [Codex GPT-5.4]
     global _timer_start
-    if hasattr(df, "tic"):
-        df.tic()
-    else:
-        _timer_start = perf_counter()
+    _timer_start = perf_counter()
 
 
 def _toc():
-    if hasattr(df, "toc"):
-        return df.toc()
     return perf_counter() - _timer_start
 
 
@@ -146,6 +138,15 @@ def differentiate_fd4(f, x, dx):
     return res
 
 
+def differentiate_linear(H, m0, v):
+    """
+    The derivative of the effective field `H` at `m0` in the direction of `v`,
+    if `H` is at most quadratic in m. This is so for all energies except cubic
+    anisotropy and a uniaxial anisotropy with K2.
+    """
+    return 0.5 * (H(m0 + v, normalise=False) - H(m0 - v, normalise=False))
+
+
 def compute_eigenproblem_matrix(sim, frequency_unit=1e9, filename=None, differentiate_H_numerically=True, dtype=complex):
     """
     Compute and return the square matrix `D` defining the eigenproblem which
@@ -175,13 +176,13 @@ def compute_eigenproblem_matrix(sim, frequency_unit=1e9, filename=None, differen
         if np.iscomplexobj(m):
             raise NotImplementedError(
                 "XXX TODO: Implement the version for complex arrays!")
-        sim.set_m(m, normalise=normalise, debug=False)
+        sim.llg.set_m(m, normalise=normalise)  # keeps the integrator as it is
         return sim.effective_field()
 
     # N is the number of degrees of freedom of the magnetisation vector.
     # It may be smaller than the number of mesh nodes if we are using
     # periodic boundary conditions.
-    N = sim.llg.S3.dim()
+    N = sim.m.size
     n = N // 3
     assert (N == 3 * n)
 
@@ -203,32 +204,28 @@ def compute_eigenproblem_matrix(sim, frequency_unit=1e9, filename=None, differen
         assert v.shape == (3, 1, n)
         # The linearised equation is
         # dv/dt = - gamma m0 x (H' v - h_0 v)
-        v_array = v.view()
-        v_array.shape = (-1,)
+        v_array = v.reshape(-1)
         # Compute H'(m_0)*v, i.e. the "directional derivative" of H at
-        # m_0 in the direction of v. Since H is linear in m (at least
-        # theoretically, although this is not quite true in the case
-        # of our demag computation), this is the same as H(v)!
+        # m_0 in the direction of v.
         if differentiate_H_numerically:
             res = differentiate_fd4(effective_field_for_m, m0_array, v_array)
         else:
-            res = effective_field_for_m(v_array, normalise=False)
-        res.shape = (3, -1)
+            res = differentiate_linear(effective_field_for_m, m0_array, v_array)
+        res = res.reshape(3, -1)
         # Subtract h0 v
         res[0] -= h0 * v[0, 0]
         res[1] -= h0 * v[1, 0]
         res[2] -= h0 * v[2, 0]
         # Multiply by -gamma m0x
         res *= sim.gamma
-        res.shape = (3, 1, -1)
+        res = res.reshape(3, 1, -1)
         # Put res on the left in case v is complex
         res = mf_cross(res, m0_column_vector)
         return res
 
     # The linearised equation in the tangential basis
     def linearised_llg_times_tangential_vector(w):
-        w = w.view()
-        w.shape = (2, 1, n)
+        w = w.reshape(2, 1, n)
         # Go to the 3d space
         v = mf_mult(Q, w)
         # Compute the linearised llg
@@ -244,8 +241,7 @@ def compute_eigenproblem_matrix(sim, frequency_unit=1e9, filename=None, differen
             # This will yield imaginary eigenvalues, but we divide by 1j in the
             # calling routine.
             res *= 1. / (2 * pi * frequency_unit)
-        res.shape = (-1,)
-        return res
+        return res.reshape(-1)
 
     _tic()
     logger.info("Assembling eigenproblem matrix.")
@@ -256,9 +252,9 @@ def compute_eigenproblem_matrix(sim, frequency_unit=1e9, filename=None, differen
         if i % 50 == 0:
             t_cur = _toc()
             completion_info = '' if (i == 0) else ', estimated remaining time: {}'.format(
-                helpers.format_time(t_cur * (2 * n / i - 1)))
+                format_time(t_cur * (2 * n / i - 1)))
             logger.debug("Processing row {}/{}  (time elapsed: {}{})".format(i,
-                                                                             2 * n, helpers.format_time(t_cur), completion_info))
+                                                                             2 * n, format_time(t_cur), completion_info))
         D[:, i] = linearised_llg_times_tangential_vector(w)
     logger.debug("Eigenproblem matrix D occupies {:.2f} MB of memory.".format(
         D.nbytes / 1024. ** 2))
@@ -290,13 +286,11 @@ class M_times_w(object):
         self.alpha = alpha
 
     def __call__(self, w):
-        w = w.view()
-        w.shape = (2, 1, self.n)
+        w = w.reshape(2, 1, self.n)
         res = -1j * mf_mult(self.Mcross, w)
         if self.alpha != 0.:
             res += -1j * self.alpha * w
-        res.shape = (-1,)
-        return res
+        return res.reshape(-1)
 
 
 class NotImplementedOp(object):
@@ -356,11 +350,11 @@ def compute_generalised_eigenproblem_matrices(sim, alpha=0.0, frequency_unit=1e9
         if np.iscomplexobj(m):
             raise NotImplementedError(
                 "XXX TODO: Implement the version for complex arrays!")
-        sim.set_m(m, normalise=normalise)
+        sim.llg.set_m(m, normalise=normalise)  # keeps the integrator as it is
         return sim.effective_field()
 
-    n = sim.mesh.num_vertices()
-    N = 3 * n  # number of degrees of freedom
+    # With periodic boundaries this is less than the number of mesh nodes.
+    n = sim.m.size // 3
 
     m0_array = sim.m.copy()
     # this corresponds to the vector 'm0_flat' in Simlib
@@ -380,23 +374,19 @@ def compute_generalised_eigenproblem_matrices(sim, alpha=0.0, frequency_unit=1e9
     def A_times_vector(v):
         # A = H' v - h_0 v
         assert v.shape == (3, 1, n)
-        v_array = v.view()
-        v_array.shape = (-1,)
+        v_array = v.reshape(-1)
         # Compute H'(m_0)*v, i.e. the "directional derivative" of H at
-        # m_0 in the direction of v. Since H is linear in m (at least
-        # theoretically, although this is not quite true in the case
-        # of our demag computation), this is the same as H(v)!
+        # m_0 in the direction of v.
         if differentiate_H_numerically:
             res = differentiate_fd4(effective_field_for_m, m0_array, v_array)
         else:
-            res = effective_field_for_m(v_array, normalise=False)
-        res.shape = (3, n)
+            res = differentiate_linear(effective_field_for_m, m0_array, v_array)
+        res = res.reshape(3, n)
         # Subtract h0 v
         res[0] -= h0 * v[0, 0]
         res[1] -= h0 * v[1, 0]
         res[2] -= h0 * v[2, 0]
-        res.shape = (3, 1, n)
-        return res
+        return res.reshape(3, 1, n)
 
     _tic()
     logger.info("Assembling eigenproblem matrix.")
@@ -412,12 +402,10 @@ def compute_generalised_eigenproblem_matrices(sim, alpha=0.0, frequency_unit=1e9
                 "Processing row {}/{}  (time taken so far: {:.2f} seconds)".format(i, 2 * n, _toc()))
 
         # Ensure that w is the i-th standard basis vector
-        w.shape = (2 * n,)
         w[i - 1] = 0.0  # this will do no harm if i==0
         w[i] = 1.0
 
-        w.shape = (2, 1, n)
-        Av = A_times_vector(mf_mult(Q, w))
+        Av = A_times_vector(mf_mult(Q, w.reshape(2, 1, n)))
         A[:, i] = mf_mult(Qt, Av).reshape(-1)
         # Multiply by (-gamma)/(2 pi U)
         A[:, i] *= -sim.gamma / (2 * pi * frequency_unit)
@@ -539,7 +527,7 @@ def export_normal_mode_animation(mesh, m0, freq, w, filename, num_cycles=1, num_
 
     *Arguments*
 
-    mesh :  dolfin.Mesh
+    mesh :  dolfinx.mesh.Mesh
 
         The mesh on which the magnetisation is defined.
 
@@ -602,10 +590,8 @@ def export_normal_mode_animation(mesh, m0, freq, w, filename, num_cycles=1, num_
         m0_array.reshape(3, 1, -1))
     Qt = mf_transpose(Q).copy()
 
-    n = mesh.num_vertices()
-    V = df.VectorFunctionSpace(mesh, 'CG', 1, dim=3)
-    func = df.Function(V)
-    func.rename('m', 'magnetisation')
+    n = m0_array.size // 3
+    V = fem.functionspace(mesh, ('Lagrange', 1, (3,)))
     w_3d = mf_mult(Q, w.reshape((2, 1, n)))
     w_flat = w_3d.reshape(-1)
     phi = np.angle(w_flat)  # relative phases of the oscillations
@@ -621,7 +607,6 @@ def export_normal_mode_animation(mesh, m0, freq, w, filename, num_cycles=1, num_
         0, t_end, num_cycles * num_snapshots_per_cycle, endpoint=False)
     m_osc = np.zeros(3 * n)
     t0 = time()
-    f = df.File(filename, 'compressed')
     field = Field(V, name='m')
     for (i, t) in enumerate(timesteps):
         logger.debug("Saving animation snapshot for timestep {} ({}/{})".format(t,
@@ -632,12 +617,11 @@ def export_normal_mode_animation(mesh, m0, freq, w, filename, num_cycles=1, num_
         else:
             m_osc = (scaling * a * np.cos(t * freq + phi)).reshape(-1)
         #save_vector_field(m_osc, os.path.join(dirname, basename + '_{:04d}.vtk'.format(i)))
-        func.vector().set_local(m_osc)
-        f << func
+        field.set_with_ordered_numpy_array_xxx(m_osc)
+        field.save_pvd(filename, t)
         if save_h5:
-            field.set(func)
-            field.save_hdf5(filename[0:-4], i)
-    field.close_hdf5()
+            field.save_hdf5('{}_{:04d}'.format(filename[0:-4], i), t)
+    field.close_pvd()
     t1 = time()
     logger.debug(
         "Saving the data to file '{}' took {} seconds".format(filename, t1 - t0))
@@ -673,30 +657,37 @@ def get_colormap_from_name(cmap_name):
             cmap_name, colormaps.keys()))
 
 
-def extract_mesh_slice(mesh, slice_z):
-    coords = mesh.coordinates()
-    xmin = min(coords[:, 0])
-    xmax = max(coords[:, 0])
-    ymin = min(coords[:, 1])
-    ymax = max(coords[:, 1])
-    nx = int(1 * (xmax - xmin))
-    ny = int(1 * (ymax - ymin))
-    slice_mesh = embed3d(
-        df.RectangleMesh(df.Point(xmin, ymin), df.Point(xmax, ymax), nx, ny), z_embed=slice_z)
-
-    V = df.FunctionSpace(mesh, 'CG', 1)
-    f = df.Function(V)
-    V_slice = df.FunctionSpace(slice_mesh, 'CG', 1)
-    f_slice = df.Function(V_slice)
-
-    def restrict_to_slice_mesh(a):
-        f.vector().set_local(a)
-        # DOLFIN 2019 exposes Lagrange interpolation as a static helper rather
-        # than a constructible object. [Codex GPT-5.4]
-        df.LagrangeInterpolator.interpolate(f_slice, f)
-        return f_slice.vector().get_local()
-
-    return slice_mesh, restrict_to_slice_mesh
+def extract_mesh_slice(mesh, slice_z, cells=None):
+    """
+    Return the nodes of `mesh` at height `slice_z`, and the triangles between
+    them (as indices into those nodes). If `cells` is given, only triangles of
+    those cells are included.
+    """
+    coords = mesh.geometry.x
+    tdim = mesh.topology.dim
+    if tdim == 2:
+        triangles = mesh.geometry.dofmap
+        if cells is not None:
+            triangles = triangles[cells]
+    else:
+        from dolfinx.mesh import entities_to_geometry
+        mesh.topology.create_entities(2)
+        mesh.topology.create_connectivity(2, tdim)
+        mesh.topology.create_connectivity(tdim, 2)
+        if cells is None:
+            facets = np.arange(mesh.topology.index_map(2).size_local)
+        else:
+            cell_to_facet = mesh.topology.connectivity(tdim, 2)
+            facets = np.unique([cell_to_facet.links(c) for c in cells])
+        triangles = entities_to_geometry(mesh, 2, facets.astype(np.int32))
+    extent = np.ptp(coords, axis=0).max()
+    in_slice = np.abs(coords[:, 2] - slice_z) < 1e-9 * extent
+    triangles = triangles[in_slice[triangles].all(axis=1)]
+    if len(triangles) == 0:
+        raise ValueError(
+            "The mesh has no layer of nodes at z={}.".format(slice_z))
+    nodes, triangles = np.unique(triangles, return_inverse=True)
+    return nodes, triangles.reshape(-1, 3)
 
 
 def get_phaseplot_ticks_and_labels(num_ticks):
@@ -723,7 +714,8 @@ def plot_spatially_resolved_normal_mode(
         num_power_colorbar_ticks=5, num_phase_colorbar_ticks=5,
         colorbar_fmt='%.2e', cmap_powers='coolwarm', cmap_phases='circular4',
         vmin_powers=0.0, show_axis_labels=True, show_axis_frames=True,
-        show_colorbars=True, figsize=None, outfilename=None, dpi=None):
+        show_colorbars=True, figsize=None, outfilename=None, dpi=None,
+        cells=None):
     """
     Plot the normal mode profile across a slice of the sample.
 
@@ -780,6 +772,10 @@ def plot_spatially_resolved_normal_mode(
 
         The resolution of the saved plot (ignored if `outfilename` is None).
 
+    cells:
+
+        If given, only this part of the mesh is plotted.
+
 
     *Returns*
 
@@ -791,21 +787,22 @@ def plot_spatially_resolved_normal_mode(
     from matplotlib.ticker import FormatStrFormatter
     from mpl_toolkits.axes_grid1 import make_axes_locatable
 
-    coords = mesh.coordinates()
+    coords = mesh.geometry.x
 
     if slice_z == 'z_min':
         slice_z = min(coords[:, 2])
     elif slice_z == 'z_max':
         slice_z = max(coords[:, 2])
 
-    slice_mesh, restrict_to_submesh = extract_mesh_slice(mesh, slice_z)
+    slice_nodes, slice_triangles = extract_mesh_slice(
+        mesh, slice_z, cells)
 
     m0_array = m0.copy()
     Q, R, S, Mcross = compute_tangential_space_basis(
         m0_array.reshape(3, 1, -1))
     Qt = mf_transpose(Q).copy()
 
-    n = mesh.num_vertices()
+    n = m0_array.size // 3
     w_3d = mf_mult(Q, w.reshape((2, 1, n)))
 
     w_x = w_3d[0, 0, :]
@@ -813,14 +810,13 @@ def plot_spatially_resolved_normal_mode(
     w_z = w_3d[2, 0, :]
     ######################################################################
 
-    slice_coords = slice_mesh.coordinates()
-    xvals = slice_coords[:, 0]
-    yvals = slice_coords[:, 1]
+    xvals = coords[slice_nodes, 0]
+    yvals = coords[slice_nodes, 1]
 
-    # We use the mesh triangulation provided by dolfin in case the
+    # We use the triangles of the mesh itself in case the
     # mesh has multiple disconnected regions (in which case matplotlib
     # would connect them).
-    mesh_triang = tri.Triangulation(xvals, yvals, slice_mesh.cells())
+    mesh_triang = tri.Triangulation(xvals, yvals, slice_triangles)
 
     # Determine the number of rows (<=2) and columns (<=3) in the plot
     num_rows = 0
@@ -835,7 +831,7 @@ def plot_spatially_resolved_normal_mode(
 
     def plot_mode_profile(ax, a, title=None, vmin=None, vmax=None, cmap=None, cticks=None, cticklabels=None):
         ax.set_aspect('equal')
-        vals = restrict_to_submesh(a)
+        vals = a[slice_nodes]
         trimesh = ax.tripcolor(mesh_triang, vals, shading='gouraud', cmap=cmap)
         ax.set_title(title)
         if show_colorbars:
@@ -959,7 +955,7 @@ def plot_spatially_resolved_normal_mode(
         bbox_extra_artists.append(txt_phase)
 
     if outfilename != None:
-        helpers.create_missing_directory_components(outfilename)
+        create_missing_directory_components(outfilename)
         fig.savefig(
             outfilename, bbox_extra_artists=bbox_extra_artists, bbox_inches='tight', dpi=dpi)
 

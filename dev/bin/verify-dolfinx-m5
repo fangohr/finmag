@@ -164,6 +164,9 @@ pixi run dolfinx-src-scipy-pytest
 echo "==> pixi run dolfinx-src-simulation-pytest"
 pixi run dolfinx-src-simulation-pytest
 
+echo "==> pixi run dolfinx-src-normal-modes-pytest"
+pixi run dolfinx-src-normal-modes-pytest
+
 echo "==> pixi run dolfinx-src-deferred-pytest"
 pixi run dolfinx-src-deferred-pytest
 

@@ -1,6 +1,8 @@
 from __future__ import division
 import numpy as np
-import dolfin as df
+from dolfinx import fem
+from dolfinx.mesh import create_interval
+from mpi4py import MPI
 import itertools
 import inspect
 import logging
@@ -605,7 +607,7 @@ class Nanostrip1dEigenproblemFinmag(AbstractEigenproblem):
         (which should be a `numpy.array`).
 
         """
-        self.exch.m.set_with_numpy_array_debug(v)
+        self.exch.m.set_with_ordered_numpy_array_xxx(np.real(v))
         return self.exch.compute_field()
 
     def compute_action_rhs_linearised_LLG(self, m0, v):
@@ -662,15 +664,16 @@ class Nanostrip1dEigenproblemFinmag(AbstractEigenproblem):
         self.K = N // 2
 
         if regular_mesh:
-            mesh = df.IntervalMesh(self.K - 1, self.xmin, self.xmax)
+            mesh = create_interval(
+                MPI.COMM_WORLD, self.K - 1, [self.xmin, self.xmax])
         else:
             mesh = irregular_interval_mesh(self.xmin, self.xmax, self.K)
             #raise NotImplementedError()
 
-        V = df.VectorFunctionSpace(mesh, 'CG', 1, dim=3)
+        V = fem.functionspace(mesh, ('Lagrange', 1, (3,)))
         v = Field(V)
         self.exch = Exchange(A=self.A_ex)
-        Ms_field = Field(df.FunctionSpace(mesh, 'DG', 0), self.Ms)
+        Ms_field = Field(fem.functionspace(mesh, ('DG', 0)), self.Ms)
         self.exch.setup(v, Ms_field, unit_length=self.unit_length)
 
         C_2Kx2K = LinearOperator(

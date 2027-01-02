@@ -7,15 +7,15 @@
 # AUTHOR(S) OF THIS FILE: Hans Fangohr
 
 # SR1 P2.1: ``bar``/``barmini``/``nanowire`` are ported to DOLFINx and import
-# eagerly; ``sphere_inside_airbox`` and ``normal_modes`` still need genuinely
+# eagerly, and ``normal_modes`` is imported on first use.
+# ``sphere_inside_airbox`` still needs genuinely
 # unported machinery (``finmag.util.meshes.sphere_inside_box``,
-# ``finmag.util.helpers.scalar_valued_dg_function``, the normal-mode solvers
-# and a legacy dolfin-XML mesh) and are therefore resolved lazily, raising a
-# curated ``NotImplementedError`` that names the deferred feature instead of
+# ``finmag.util.helpers.scalar_valued_dg_function``) and is therefore resolved
+# lazily, raising a curated ``NotImplementedError`` that names the deferred feature instead of
 # leaking a raw ``ModuleNotFoundError: No module named 'dolfin'``.
 #
-# They are deliberately resolved at this boundary rather than stubbed out in
-# their own modules, so that the deferral is confined to the dolfin-free
+# It is deliberately resolved at this boundary rather than stubbed out in
+# its own module, so that the deferral is confined to the dolfin-free
 # environment. Note this is forward-looking insurance, not a contract exercised
 # today: importing ``finmag.example`` already required ``dolfinx`` before this
 # slice (via ``sphere_inside_airbox`` -> ``finmag.field``), so the legacy
@@ -39,18 +39,14 @@ _LEGACY_ONLY_EXPORTS = {
         "finmag.util.meshes.sphere_inside_box and "
         "finmag.util.helpers.scalar_valued_dg_function.",
     ),
-    "normal_modes": (
-        "finmag.example.normal_modes",
-        None,
-        "finmag.example.normal_modes is not ported to DOLFINx yet: it depends "
-        "on the deferred normal-mode machinery and a legacy dolfin-XML mesh.",
-    ),
 }
 
-__all__ = ["bar", "barmini", "nanowire"] + sorted(_LEGACY_ONLY_EXPORTS)
+__all__ = ["bar", "barmini", "nanowire", "normal_modes"] + sorted(_LEGACY_ONLY_EXPORTS)
 
 
 def __getattr__(name):
+    if name == "normal_modes":
+        return importlib.import_module("finmag.example.normal_modes")
     try:
         module_name, attribute_name, message = _LEGACY_ONLY_EXPORTS[name]
     except KeyError:
