@@ -631,9 +631,11 @@ def test_repeated_solves_carry_no_state_between_evaluations():
     one way that optimisation could go wrong -- zeroing only the owned entries
     would leave the ghost region holding the previous solve's lifting
     contribution, which the following ``ghostUpdate(ADD, REVERSE)`` would then
-    accumulate. That corrupts the field only in parallel and only after the
-    first evaluation, so pin it here: interleaving a different ``m`` must not
-    perturb the result for the original one.
+    accumulate. That corrupts the field only in parallel, so this serial test
+    cannot detect it: the two-rank check in
+    ``finmag/tests/energies_dolfinx_mpi_probe.py`` does. Here, only check that
+    interleaving a different ``m`` does not perturb the result for the original
+    one.
     """
     mesh = box(0, 0, 0, 10, 10, 10, maxh=4.0, save_result=False)
     Ms_field = Field(fem.functionspace(mesh, ("DG", 0)), 8.6e5)
