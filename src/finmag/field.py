@@ -1184,8 +1184,8 @@ def assemble_owned(expression, functionspace):
     """Assemble a linear form and return its owned rank-local dof array.
 
     ``expression`` is a UFL form, which is compiled on each call, or an
-    already-compiled :class:`dolfinx.fem.Form`. FK demag's per-evaluation calls
-    pass compiled forms; ``EnergyBase`` still passes UFL forms.
+    already-compiled :class:`dolfinx.fem.Form`. The field evaluations of FK demag
+    and ``EnergyBase`` pass compiled forms.
 
     The owner/ghost accumulation is the part worth having in one place: an
     assembled vector holds only each rank's own cell contributions, so owned
