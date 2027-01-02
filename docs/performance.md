@@ -173,6 +173,10 @@ all, so a repeated-solve statelessness check was added to
 `energies_dolfinx_mpi_probe.py` (gate `dolfinx-src-energies-mpi`); it was
 confirmed to fail with the wrong zeroing and pass with the right one.
 
+That check only shows that repeated solves agree, **not** that the parallel
+demag field is correct. It is not correct at present: each rank builds the BEM
+matrix from its own part of the boundary only. Use FK demag on one rank.
+
 ### What is left in demag
 
 - **The Krylov solves never warm-start.** `_ksp()` sets no

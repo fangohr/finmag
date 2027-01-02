@@ -750,6 +750,8 @@ Findings, newest first:
   ranks** while serial stays clean. FK demag had NO multi-rank coverage, so a
   repeated-solve statelessness check was added to
   `energies_dolfinx_mpi_probe.py`, confirmed to fail with the wrong zeroing.
+  The check does not validate the parallel demag field, which is currently
+  wrong: each rank builds the BEM matrix from its own boundary only.
 - **2026-10-08 `9ddd8bea` + `416cbc54`** -- `UniaxialAnisotropy` no longer
   carries the `- K2*(axis.m)**4` quartic term when K2 is the constant `0` (its
   default). That term is degree 8, so FFCx raised the quadrature degree for the

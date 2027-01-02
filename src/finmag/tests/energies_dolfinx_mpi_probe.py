@@ -67,6 +67,10 @@ def _assert_demag_repeated_solves_are_stateless(comm):
     This is a parallel-only corruption -- measured at 54% of the field with
     owned-only zeroing under two ranks, while a serial run is clean -- and FK
     demag has no other multi-rank coverage, so it is pinned here.
+
+    This only checks that repeated solves agree, not that the parallel field is
+    correct. It is not correct at present: each rank builds the BEM matrix from
+    its own part of the boundary only.
     """
     from finmag.energies.demag.fk_demag import FKDemag
     from finmag.util.meshes import box
