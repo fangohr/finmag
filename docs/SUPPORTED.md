@@ -27,7 +27,7 @@ recorded owner decision, not an informal note.
 ## 1. Install and first simulation
 
 **Platforms:** Linux (`linux-64`) and macOS on Apple Silicon (`osx-arm64`).
-CI runs the 34 gates on both. On macOS see the
+CI runs the 33 gates on both. On macOS see the
 [macOS notes](INSTALL.md#macos-notes) (Xcode Command Line Tools; `TMPDIR`
 for MPI) and register row **D35** (frozen sphere mesh in the FK demag
 sphere tests).
@@ -36,7 +36,7 @@ sphere tests).
 pixi install                       # solve/sync the environment
 pixi run dolfinx-install-editable  # editable install of src/finmag
 pixi run dolfinx-native-build      # bem_arrays.so, sundials.so, fmm.so, treecode
-dev/bin/verify-dolfinx-m5          # 32 focused gates; expect 32/32
+dev/bin/verify-dolfinx-m5          # 33 focused gates; expect 33/33
 ```
 
 ```python
@@ -56,7 +56,7 @@ dolfinx-provenance-check` asserts it.
 
 ## 2. Supported API
 
-Everything in this section has an automated witness in the 34-gate verifier.
+Everything in this section has an automated witness in the 33-gate verifier.
 "Supported" means the surface works and is tested — it does not promise
 bit-identity with original `master` where a register row records a deviation.
 
@@ -484,7 +484,7 @@ govern their own tests' outcome.
 
 **Its failure population (now zero) was the parity backlog, deliberately
 kept — it was never a CI verdict.** The verdict is
-`dev/bin/verify-dolfinx-m5`'s 32 focused gates. Run the sweep:
+`dev/bin/verify-dolfinx-m5`'s 33 focused gates. Run the sweep:
 
 ```bash
 dev/bin/inventory-dolfinx-suite      # or: pixi run dolfinx-src-suite-inventory

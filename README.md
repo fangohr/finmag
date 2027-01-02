@@ -68,7 +68,7 @@ The `main` branch runs on **Linux (x86-64)** and **macOS on Apple Silicon (arm64
 
    `pbc='1d'` or `pbc='2d'` makes the simulation periodic along x, or x and y. This works differently inside than in the older versions, and the demagnetising field now has to be periodic too: read [docs/periodic-boundaries.md](docs/periodic-boundaries.md) before moving an old script over.
 
-4. Run the tests (the same 32 test groups CI runs; about 15 minutes):
+4. Run the tests (the same 33 test groups CI runs; about 15 minutes):
 
        $ pixi run test
 
