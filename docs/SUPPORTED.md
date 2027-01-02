@@ -36,7 +36,7 @@ sphere tests).
 pixi install                       # solve/sync the environment
 pixi run dolfinx-install-editable  # editable install of src/finmag
 pixi run dolfinx-native-build      # bem_arrays.so, sundials.so, fmm.so, treecode
-dev/bin/verify-dolfinx-m5          # 33 focused gates; expect 33/33
+dev/bin/verify-dolfinx-m5          # 32 focused gates; expect 32/32
 ```
 
 ```python

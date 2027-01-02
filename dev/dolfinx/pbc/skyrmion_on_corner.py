@@ -1,6 +1,6 @@
 """A skyrmion on the corner of a film tile, with and without periodic boundaries.
 
-    pixi run -e dolfinx python dev/dolfinx/pbc/skyrmion_on_corner.py
+    pixi run python dev/dolfinx/pbc/skyrmion_on_corner.py
 
 The pictures are drawn from the VTK files that finmag saves. Takes about a minute.
 """

@@ -102,7 +102,7 @@ other CI lanes.
   `TMPDIR=/tmp dev/bin/verify-dolfinx-m5`.
 - One test-only difference from Linux is a recorded owner decision:
   gmsh meshes the same geometry slightly differently on arm64, so the FK
-  demag sphere tests use a frozen Linux mesh (register **D35**). All 33 gates pass on macOS; the core physical-time
+  demag sphere tests use a frozen Linux mesh (register **D35**). All 32 gates pass on macOS; the core physical-time
   smoke (`dolfinx-src-core-smoke`) reproduces the Linux `m_average`
   bit for bit on an Apple Silicon Mac; one earlier `macos-15` CI run
   differed from it in the last digit of one component.
